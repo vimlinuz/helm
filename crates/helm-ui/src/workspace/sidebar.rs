@@ -24,7 +24,27 @@ pub(super) struct Navigation {
     scroll: ScrollHandle,
 }
 
+// Append-only navigation keeps these indices stable for the window lifetime.
+pub(super) type ThreadKey = (usize, usize, usize);
+
 impl Navigation {
+    pub(super) fn selected_thread(&self) -> Option<(ThreadKey, &helm_core::navigation::Thread)> {
+        let model = self.current();
+        let key = (
+            self.active,
+            model.active_project?,
+            model.project()?.active_thread?,
+        );
+        Some((key, model.thread()?))
+    }
+
+    pub(super) fn thread_at(
+        &self,
+        (space, project, thread): ThreadKey,
+    ) -> &helm_core::navigation::Thread {
+        &self.spaces[space].projects[project].threads[thread]
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
         // Refresh relative timestamps even when there is no input or agent traffic.
         cx.spawn(async |view, cx| {

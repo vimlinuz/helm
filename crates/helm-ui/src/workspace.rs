@@ -1,4 +1,5 @@
 mod sidebar;
+mod transcript;
 use crate::theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -43,6 +44,7 @@ pub struct Workspace {
     sidebar: bool,
     review: bool,
     nav: Navigation,
+    transcripts: transcript::Transcripts,
 }
 
 impl Workspace {
@@ -54,6 +56,7 @@ impl Workspace {
             sidebar: true,
             review: true,
             nav: Navigation::new(window, cx),
+            transcripts: Default::default(),
         }
     }
 
@@ -130,8 +133,8 @@ impl Workspace {
         )
     }
 
-    fn panes(&self, cx: &Context<Self>) -> impl IntoElement {
-        let colors = &cx.theme().colors;
+    fn panes(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let center = self.conversation(cx);
         h_resizable("workspace")
             .child(
                 resizable_panel()
@@ -142,41 +145,9 @@ impl Workspace {
                     .child(self.sidebar_view(cx)),
             )
             .child(
-                resizable_panel().size_range(px(360.)..Pixels::MAX).child(
-                    v_flex()
-                        .size_full()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(10.))
-                        .child(
-                            Icon::default()
-                                .data(include_bytes!("helm.svg"))
-                                .size(px(36.))
-                                .text_color(colors.muted_foreground),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(15.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .max_w_full()
-                                .truncate()
-                                .child(
-                                    self.nav
-                                        .current()
-                                        .thread()
-                                        .map_or("No thread selected".to_owned(), |t| {
-                                            t.title.clone()
-                                        }),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .gap(px(18.))
-                                .text_color(colors.muted_foreground)
-                                .child(shortcut("Add project", "Ctrl+O", cx))
-                                .child(shortcut("New thread", "Ctrl+N", cx)),
-                        ),
-                ),
+                resizable_panel()
+                    .size_range(px(360.)..Pixels::MAX)
+                    .child(center),
             )
             .child(
                 resizable_panel()

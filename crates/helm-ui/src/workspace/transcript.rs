@@ -1,0 +1,364 @@
+use super::*;
+use gpui_kit::component::{
+    clipboard::Clipboard,
+    message_scroller::{MessageScroller, MessageScrollerState},
+    text::TextView,
+};
+use helm_core::{Entry, ProviderKind, navigation::Activity};
+use std::collections::{HashMap, HashSet};
+
+use sidebar::ThreadKey;
+pub(super) type Transcripts = HashMap<ThreadKey, TranscriptView>;
+
+pub(super) struct TranscriptView {
+    scroller: Entity<MessageScrollerState>,
+    expanded: HashSet<usize>,
+    example: Option<Vec<Entry>>,
+}
+
+impl Workspace {
+    pub(super) fn conversation(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let Some((key, thread)) = self.nav.selected_thread() else {
+            return v_flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .child(
+                    Icon::default()
+                        .data(include_bytes!("../helm.svg"))
+                        .size(px(36.))
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    div()
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("No thread selected"),
+                )
+                .child(
+                    h_flex()
+                        .gap(px(18.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(shortcut("Add project", "Ctrl+O", cx))
+                        .child(shortcut("New thread", "Ctrl+N", cx)),
+                )
+                .into_any_element();
+        };
+        let view = self
+            .transcripts
+            .entry(key)
+            .or_insert_with(|| TranscriptView {
+                scroller: cx.new(|cx| MessageScrollerState::new(thread.entries.len(), cx)),
+                expanded: HashSet::new(),
+                example: None,
+            });
+        let preview = view.example.is_some();
+        let count = view.example.as_ref().unwrap_or(&thread.entries).len();
+        let scroller = view.scroller.clone();
+        let provider = match thread.provider {
+            ProviderKind::Codex => "Codex",
+            ProviderKind::OpenCode => "OpenCode",
+        };
+        let c = &cx.theme().colors;
+        let (status, color) = match thread.activity {
+            _ if preview => ("Example", c.primary),
+            Activity::Idle => ("Idle", c.muted_foreground),
+            Activity::Running => ("Running", c.primary),
+            Activity::Completed => ("Completed", c.success),
+            Activity::Failed => ("Failed", c.danger),
+            Activity::Waiting => ("Waiting", c.warning),
+        };
+        let title = if preview {
+            "Restore conversations after restart".to_owned()
+        } else {
+            thread.title.clone()
+        };
+        let header = h_flex()
+            .flex_shrink_0()
+            .mx(px(24.))
+            .h(px(60.))
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(c.border)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(15.))
+                    .child(title),
+            )
+            .child(
+                div()
+                    .rounded(px(4.))
+                    .px(px(7.))
+                    .py(px(3.))
+                    .bg(c.muted)
+                    .text_color(color)
+                    .child(format!("{provider} · {status}")),
+            )
+            .when(preview, |row| {
+                row.child(
+                    Button::new("close-example")
+                        .ghost()
+                        .compact()
+                        .icon(IconName::Close)
+                        .tooltip("Close example")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.transcripts.remove(&key);
+                            cx.notify();
+                        })),
+                )
+            });
+        let pane = v_flex().size_full().child(header);
+        if count == 0 {
+            return pane
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .justify_center()
+                        .items_center()
+                        .gap(px(12.))
+                        .text_color(c.muted_foreground)
+                        .child("No messages yet")
+                        .child(
+                            Button::new("example")
+                                .label("View example conversation")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let view = this.transcripts.get_mut(&key).unwrap();
+                                    let entries = example();
+                                    view.scroller.update(cx, |s, cx| s.reset(entries.len(), cx));
+                                    view.example = Some(entries);
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .into_any_element();
+        }
+        let workspace = cx.entity();
+        pane.child(
+            div().flex_1().min_h_0().child(
+                MessageScroller::new(
+                    ("transcript", scroller.entity_id()),
+                    scroller,
+                    move |i, _, cx| transcript_row(&workspace, key, provider, i, cx),
+                )
+                .with_list_style(StyleRefinement::default().py_0())
+                .with_row_style(StyleRefinement::default().px(px(24.)).pb_0())
+                .size_full(),
+            ),
+        )
+        .into_any_element()
+    }
+}
+
+fn transcript_row(
+    workspace: &Entity<Workspace>,
+    key: ThreadKey,
+    provider: &'static str,
+    i: usize,
+    cx: &App,
+) -> Div {
+    let this = workspace.read(cx);
+    let view = &this.transcripts[&key];
+    let entries = view
+        .example
+        .as_ref()
+        .unwrap_or(&this.nav.thread_at(key).entries);
+    let row = match &entries[i] {
+        Entry::User { time, text } => {
+            message("Developer", time, div().child(text.clone()), false, cx)
+        }
+        Entry::Assistant { time, markdown } => message(
+            provider,
+            time,
+            TextView::markdown(("reply", i), markdown.clone())
+                .selectable(true)
+                .scrollable(false)
+                .code_block_actions(|block, _, _| {
+                    Clipboard::new("copy-code")
+                        .value(block.code())
+                        .tooltip("Copy code")
+                }),
+            true,
+            cx,
+        ),
+        Entry::Tool {
+            summary,
+            detail,
+            output,
+            exit_code,
+        } => {
+            let open = view.expanded.contains(&i);
+            let owner = workspace.clone();
+            tool(i, summary, detail, output, *exit_code, open, cx)
+                .on_click(move |_, _, cx| {
+                    owner.update(cx, |this, cx| {
+                        let state = this.transcripts.get_mut(&key).unwrap();
+                        if !state.expanded.insert(i) {
+                            state.expanded.remove(&i);
+                        }
+                        state.scroller.update(cx, |s, cx| {
+                            s.remeasure_items(i..i + 1, cx);
+                        });
+                        cx.notify();
+                    })
+                })
+                .into_any_element()
+        }
+    };
+    div()
+        .pt(px(
+            if i > 0
+                && matches!(entries[i - 1], Entry::Tool { .. })
+                && matches!(entries[i], Entry::Tool { .. })
+            {
+                4.
+            } else {
+                16.
+            },
+        ))
+        .when(i + 1 == entries.len(), |d| d.pb(px(20.)))
+        .child(row)
+}
+
+fn message(
+    author: &'static str,
+    time: &str,
+    body: impl IntoElement,
+    assistant: bool,
+    cx: &App,
+) -> AnyElement {
+    let c = &cx.theme().colors;
+    v_flex()
+        .gap(px(4.))
+        .when(!assistant, |d| {
+            d.pb(px(16.)).border_b_1().border_color(c.border)
+        })
+        .child(
+            h_flex()
+                .gap(px(8.))
+                .text_color(c.muted_foreground)
+                .child(
+                    div()
+                        .when(assistant, |d| d.text_color(c.primary))
+                        .child(author),
+                )
+                .child(time.to_owned()),
+        )
+        .child(div().text_size(px(15.)).line_height(px(23.)).child(body))
+        .into_any_element()
+}
+
+fn tool(
+    i: usize,
+    summary: &str,
+    detail: &str,
+    output: &str,
+    code: Option<i32>,
+    open: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let c = &cx.theme().colors;
+    let failed = code.is_some_and(|n| n != 0);
+    v_flex()
+        .id(("tool", i))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(c.border)
+        .bg(c.sidebar)
+        .cursor_pointer()
+        .hover(|s| s.bg(c.muted))
+        .child(
+            h_flex()
+                .h(px(30.))
+                .gap(px(8.))
+                .px(px(10.))
+                .child(
+                    Icon::new(if failed {
+                        IconName::Close
+                    } else {
+                        IconName::Check
+                    })
+                    .size(px(14.))
+                    .text_color(if failed { c.danger } else { c.success }),
+                )
+                .child(div().flex_shrink_0().child(summary.to_owned()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(theme::CODE)
+                        .text_color(c.muted_foreground)
+                        .child(detail.to_owned()),
+                )
+                .child(
+                    Icon::new(if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .size(px(14.)),
+                ),
+        )
+        .when(open, |d| {
+            d.child(
+                v_flex()
+                    .p(px(12.))
+                    .gap(px(8.))
+                    .border_t_1()
+                    .border_color(c.border)
+                    .font_family(theme::CODE)
+                    .child(output.to_owned())
+                    .when_some(code, |d, n| {
+                        d.child(
+                            div()
+                                .text_color(if failed { c.danger } else { c.success })
+                                .child(format!("Exit code {n}")),
+                        )
+                    }),
+            )
+        })
+}
+
+fn example() -> Vec<Entry> {
+    vec![
+        Entry::User {
+            time: "10:28".into(),
+            text: "Restore the last open thread when I reopen Helm. Keep the draft if the app closes.".into(),
+        },
+        Entry::Tool {
+            summary: "Read 3 files".into(),
+            detail: "crates/helm-db/src/lib.rs, crates/helm-core/src/lib.rs, Cargo.toml".into(),
+            output: "crates/helm-db/src/lib.rs\ncrates/helm-core/src/lib.rs\nCargo.toml".into(),
+            exit_code: None,
+        },
+        Entry::Tool {
+            summary: "Edited 2 files".into(),
+            detail: "crates/helm-db/src/lib.rs, crates/helm-core/src/lib.rs".into(),
+            output: "crates/helm-db/src/lib.rs     +22 −5\ncrates/helm-core/src/lib.rs   +12 −3".into(),
+            exit_code: None,
+        },
+        Entry::Assistant {
+            time: "10:30".into(),
+            markdown: "I saved the active thread and draft in **one transaction**. If either write fails, the previous session stays intact.\n\n```rust\nlet tx = conn.transaction()?;\nsave_active_thread(&tx, thread_id)?;\nsave_draft(&tx, thread_id, draft)?;\ntx.commit()?;\n```".into(),
+        },
+        Entry::User {
+            time: "10:31".into(),
+            text: "Run the recovery tests and check what happens if the draft write fails.".into(),
+        },
+        Entry::Tool {
+            summary: "Ran tests".into(),
+            detail: "cargo test -p helm-db recovery".into(),
+            output: "$ cargo test -p helm-db recovery\n\nrunning 3 tests\ntest recovery::restores_thread ... ok\ntest recovery::restores_draft ... ok\ntest recovery::rolls_back_failed_write ... ok\n\ntest result: ok. 3 passed, 0 failed".into(),
+            exit_code: Some(0),
+        },
+        Entry::Assistant {
+            time: "10:32".into(),
+            markdown: "All **3 recovery tests** passed. The rollback test forces `save_draft` to fail, reopens the database, and checks that both the original thread and its draft are still selected.".into(),
+        },
+    ]
+}

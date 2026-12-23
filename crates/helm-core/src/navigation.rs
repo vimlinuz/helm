@@ -11,6 +11,8 @@ pub enum Activity {
 }
 
 pub struct Thread {
+    pub provider: crate::ProviderKind,
+    pub entries: Vec<crate::Entry>,
     pub title: String,
     pub activity: Activity,
     pub updated: Instant,
@@ -79,6 +81,8 @@ impl Workspace {
         let title = title.trim();
         p.active_thread = Some(p.threads.len());
         p.threads.push(Thread {
+            provider: crate::ProviderKind::Codex,
+            entries: Vec::new(),
             title: if title.is_empty() {
                 format!("New thread {}", p.threads.len() + 1)
             } else {
@@ -132,6 +136,23 @@ mod tests {
         assert_eq!(ws.open_project("/a/repo".into()), first);
         assert_eq!(ws.projects.len(), 2);
         assert_eq!(ws.thread().unwrap().title, "One");
+    }
+
+    #[test]
+    fn thread_history_stays_with_its_project() {
+        let mut ws = Workspace::new("Local".into());
+        let first = ws.open_project("/a".into());
+        ws.create_thread(first, "Fix tests");
+        let prompt = crate::Entry::User {
+            time: "10:28".into(),
+            text: "Run tests".into(),
+        };
+        ws.projects[first].threads[0].entries.push(prompt.clone());
+        let second = ws.open_project("/b".into());
+        ws.create_thread(second, "Fix tests");
+        assert!(ws.thread().unwrap().entries.is_empty());
+        ws.select(first, 0);
+        assert_eq!(ws.thread().unwrap().entries, [prompt]);
     }
 
     #[test]

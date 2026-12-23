@@ -8,3 +8,22 @@ pub enum ProviderKind {
 }
 
 pub mod navigation;
+
+/// Ordered transcript entries. Tool output is inert plain text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    User {
+        time: String,
+        text: String,
+    },
+    Assistant {
+        time: String,
+        markdown: String,
+    },
+    Tool {
+        summary: String,
+        detail: String,
+        output: String,
+        exit_code: Option<i32>,
+    },
+}
