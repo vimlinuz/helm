@@ -213,9 +213,15 @@ fn transcript_row(
         .as_ref()
         .unwrap_or(&this.nav.thread_at(key).entries);
     let row = match &entries[i] {
-        Entry::User { detail, text } => {
-            message("Developer", detail, div().child(text.clone()), false, cx)
-        }
+        Entry::User { detail, text } => message(
+            "Developer",
+            detail,
+            div().child(text.clone()),
+            false,
+            Some(text.clone()),
+            i,
+            cx,
+        ),
         Entry::Assistant { detail, markdown } => message(
             provider,
             detail,
@@ -232,6 +238,8 @@ fn transcript_row(
                         .tooltip("Copy code")
                 }),
             true,
+            Some(markdown.clone()),
+            i,
             cx,
         ),
         Entry::Tool {
@@ -279,25 +287,33 @@ fn message(
     detail: &str,
     body: impl IntoElement,
     assistant: bool,
+    copy: Option<String>,
+    i: usize,
     cx: &App,
 ) -> AnyElement {
     let c = &cx.theme().colors;
+    let mut meta = h_flex()
+        .gap(px(8.))
+        .text_color(c.muted_foreground)
+        .child(
+            div()
+                .when(assistant, |d| d.text_color(c.primary))
+                .child(author),
+        )
+        .child(detail.to_owned());
+    if let Some(value) = copy {
+        meta = meta.child(
+            Clipboard::new(("copy-message", i))
+                .value(value)
+                .tooltip("Copy message"),
+        );
+    }
     v_flex()
         .gap(px(4.))
         .when(!assistant, |d| {
             d.pb(px(16.)).border_b_1().border_color(c.border)
         })
-        .child(
-            h_flex()
-                .gap(px(8.))
-                .text_color(c.muted_foreground)
-                .child(
-                    div()
-                        .when(assistant, |d| d.text_color(c.primary))
-                        .child(author),
-                )
-                .child(detail.to_owned()),
-        )
+        .child(meta)
         .child(div().text_size(px(15.)).line_height(px(23.)).child(body))
         .into_any_element()
 }
