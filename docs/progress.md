@@ -7,7 +7,7 @@ verified step into main and push before the next step. Use isolated test data.
 - [x] Model discovery and saved choices
 - [x] Live validation attempted once per provider in disposable repositories
 - [x] Token usage and reported cost
-- [ ] Session recovery
+- [x] Session recovery
 - [ ] Integrated terminal
 - [ ] Git worktree management
 - [ ] Parallel agents

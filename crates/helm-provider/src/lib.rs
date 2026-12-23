@@ -63,6 +63,17 @@ async fn emit(tx: &Events, event: Event) -> Result<()> {
     tx.send(event).await.map_err(|_| "Window closed".to_owned())
 }
 
+// Do not let a newly created provider session execute a prompt until its ID
+// is durable. Losing the receiver also closes this gate.
+async fn connected(tx: &Events, id: String) -> Result<()> {
+    let (ack, receipt) = oneshot::channel();
+    emit(tx, Event::Connected(id, ack)).await?;
+    if receipt.await != Ok(true) {
+        return Err("Could not save the provider session. No prompt was sent.".into());
+    }
+    Ok(())
+}
+
 async fn approve(tx: &Events, description: String) -> Result<bool> {
     let (decision, answer) = oneshot::channel();
     emit(tx, Event::Approval(description, decision)).await?;

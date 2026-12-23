@@ -322,10 +322,12 @@ impl Workspace {
         let thread = self.nav.thread_mut(key);
         let before = thread.entries.len();
         let mut done = false;
+        let mut checkpoint = None;
         for event in batch {
             match event {
                 Event::Usage(usage) => thread.usage = Some(usage),
-                Event::Connected(id) => {
+                Event::Connected(id, ack) => {
+                    checkpoint = Some(ack);
                     view.composer.connected = true;
                     thread.session_id = Some(id);
                 }
@@ -386,8 +388,18 @@ impl Workspace {
         {
             panel.update(cx, |panel, cx| panel.refresh(None, w, cx));
         }
-        self.save_session();
+        if let Some(ack) = checkpoint {
+            let receipt = self.store.checkpoint(self.snapshot());
+            cx.spawn(async move |_, _| {
+                let _ = ack.send(receipt.await.unwrap_or(false));
+            })
+            .detach();
+        } else {
+            self.save_session();
+        }
+
         cx.notify();
+
         done
     }
 
@@ -652,6 +664,35 @@ impl Workspace {
             .pb(px(16.))
             .pt(px(8.))
             .gap(px(12.))
+            .when(activity==Activity::Failed,|row|{
+                let has_session=thread.session_id.is_some();
+                let can_restore=thread.draft.is_empty() && !thread.entries.is_empty();
+                row.child(v_flex().gap(px(5.)).child(div().text_color(c.warning).child("Check project changes before retrying. Nothing will be replayed automatically."))
+                    .child(h_flex().flex_wrap().gap(px(6.))
+                        .child(Button::new("restore-prompt").compact().label("Restore prompt").disabled(!can_restore)
+                            .tooltip("Copy the last prompt into an empty draft without sending")
+                            .on_click(cx.listener(move |this,_,w,cx|{
+                                let thread=this.nav.thread_mut(key);
+                                if let Some(text)=thread.recover_prompt(){
+                                    this.transcripts[&key].composer.draft.input.update(cx,|s,cx|{s.set_value(text,w,cx);s.focus(w,cx);});
+                                    this.save_session();cx.notify();
+                                }
+                            })))
+                        .when(has_session,|row|row.child(Button::new("disconnect-session").compact().label("Start fresh")
+                            .tooltip("Keep local history and use a new provider session on the next send")
+                            .on_click(cx.listener(move |this,_,_,cx|{
+                                let thread=this.nav.thread_mut(key);
+                                if thread.activity==Activity::Failed{
+                                    thread.session_id=None;
+                                    thread.usage=None;
+                                    thread.entries.push(Entry::Assistant{detail:"Session".into(),markdown:"The next prompt starts a new session. Earlier messages stay local.".into()});
+                                    thread.activity=Activity::Idle;
+                                    this.transcripts[&key].scroller.update(cx,|s,cx|{s.append(1,cx);s.scroll_to_end(cx);});
+                                    this.save_session();cx.notify();
+                                }
+                            }))))
+                    ))
+            })
             .when(waiting, |d| d.child(self.approval(key, cx)))
             .when(draft.picker_error, |d| {
                 d.child(

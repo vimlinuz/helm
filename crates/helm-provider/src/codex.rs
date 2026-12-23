@@ -144,7 +144,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
         };
         let response = self.call(2, method, args).await?;
         let id = field(&response["thread"], "id")?.to_owned();
-        emit(tx, Event::Connected(id.clone())).await?;
+        connected(tx, id.clone()).await?;
         let response=self.call(3,"turn/start",json!({"threadId":id,"input":[{"type":"text","text":p.text}],"model":p.model,"effort":p.effort})).await?;
         Ok((id, field(&response["turn"], "id")?.to_owned()))
     }
@@ -338,6 +338,10 @@ mod tests {
         fake.send(json!({"id":2,"result":{"thread":{"id":"s"}}}))
             .await
             .unwrap();
+        let Some(Event::Connected(_, ack)) = events.recv().await else {
+            panic!()
+        };
+        ack.send(true).unwrap();
         assert_eq!(
             fake.read().await.unwrap()["params"]["input"][0]["text"],
             "test"
@@ -345,7 +349,6 @@ mod tests {
         fake.send(json!({"id":3,"result":{"turn":{"id":"t"}}}))
             .await
             .unwrap();
-        assert!(matches!(events.recv().await, Some(Event::Connected(_))));
         fake.send(json!({"method":"thread/tokenUsage/updated","params":{"threadId":"s","turnId":"t","tokenUsage":{"total":{"inputTokens":50,"outputTokens":4},"last":{"totalTokens":25},"modelContextWindow":100}}})).await.unwrap();
         assert!(
             matches!(events.recv().await,Some(Event::Usage(u)) if u.context==Some((25,100)) && u.cost_usd.is_none())

@@ -185,3 +185,37 @@ mod tests {
         assert!(ws.matches("absent").is_empty());
     }
 }
+
+impl Thread {
+    /// Restore text for review without overwriting edits or dispatching a turn.
+    pub fn recover_prompt(&mut self) -> Option<String> {
+        if self.activity != Activity::Failed || !self.draft.is_empty() {
+            return None;
+        }
+        let text = self.entries.iter().rev().find_map(|entry| match entry {
+            crate::Entry::User { text, .. } => Some(text.clone()),
+            _ => None,
+        })?;
+        self.draft.clone_from(&text);
+        Some(text)
+    }
+}
+
+#[test]
+fn recovery_preserves_newer_drafts_and_never_dispatches() {
+    let mut workspace = Workspace::new("test".into());
+    workspace.open_project("/tmp".into());
+    workspace.create_thread(0, "test");
+    let thread = &mut workspace.projects[0].threads[0];
+    thread.entries.push(crate::Entry::User {
+        detail: String::new(),
+        text: "edit".into(),
+    });
+    thread.activity = Activity::Failed;
+    thread.draft = "more recent".into();
+    assert_eq!(thread.recover_prompt(), None);
+    assert_eq!(thread.draft, "more recent");
+    thread.draft.clear();
+    assert_eq!(thread.recover_prompt().as_deref(), Some("edit"));
+    assert_eq!(thread.activity, Activity::Failed);
+}

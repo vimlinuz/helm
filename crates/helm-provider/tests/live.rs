@@ -48,7 +48,10 @@ fn live_edit() {
             let mut connected = false;
             while let Some(event) = turn.events.recv().await {
                 match event {
-                    Event::Connected(_) => connected = true,
+                    Event::Connected(_, ack) => {
+                        connected = true;
+                        ack.send(true).unwrap();
+                    }
                     Event::Text(delta) => text.push_str(&delta),
                     Event::Approval(_, answer) => {
                         let _ = answer.send(false);

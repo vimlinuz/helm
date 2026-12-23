@@ -113,7 +113,11 @@ async fn exercise(resume: bool) {
         r#"{"data":{"id":"s","location":{"directory":"/"}}}"#,
     )
     .await;
-    assert!(matches!(events.recv().await,Some(Event::Connected(id)) if id=="s"));
+    let Some(Event::Connected(id, ack)) = events.recv().await else {
+        panic!()
+    };
+    assert_eq!(id, "s");
+    ack.send(true).unwrap();
     let (mut stream, _) = request(&server, "GET /api/event").await;
     stream
         .write_all(

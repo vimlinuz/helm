@@ -15,7 +15,7 @@ pub struct Prompt {
 #[derive(Debug)]
 pub enum Event {
     Usage(Usage),
-    Connected(String),
+    Connected(String, oneshot::Sender<bool>),
     Text(String),
     Tool {
         summary: String,
