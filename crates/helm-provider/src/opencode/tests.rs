@@ -1,0 +1,150 @@
+use super::*;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+};
+
+#[test]
+fn fragmented_utf8_and_multiple_frames() {
+    let data = ": heartbeat\r\n\r\ndata: {\"text\":\r\ndata: \"λ\"}\r\n\r\ndata: {}\n\n";
+    for split in 0..data.len() {
+        let mut sse = Sse::default();
+        let mut events = sse.feed(&data.as_bytes()[..split]).unwrap();
+        events.extend(sse.feed(&data.as_bytes()[split..]).unwrap());
+        assert_eq!(events, [json!({"text":"λ"}), json!({})]);
+    }
+    assert!(identifier("../session").is_err());
+    assert!(model("unknown").is_err());
+    assert_eq!(
+        model("local/team/model").unwrap(),
+        json!({"providerID":"local","id":"team/model"})
+    );
+}
+
+// Close each finite response so request order and the SSE socket are explicit.
+async fn request(server: &TcpListener, expected: &str) -> (TcpStream, Value) {
+    let (socket, _) = server.accept().await.unwrap();
+    let mut reader = BufReader::new(socket);
+    let mut line = String::new();
+    reader.read_line(&mut line).await.unwrap();
+    assert_eq!(line.trim(), format!("{expected} HTTP/1.1"));
+    let mut auth = false;
+    let mut length = 0;
+    loop {
+        line.clear();
+        assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length: ") {
+            length = n.trim().parse().unwrap();
+        }
+        auth |= line
+            .to_ascii_lowercase()
+            .starts_with("authorization: basic ");
+    }
+    assert!(auth);
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).await.unwrap();
+    (
+        reader.into_inner(),
+        if body.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&body).unwrap()
+        },
+    )
+}
+async fn reply(mut socket: TcpStream, body: &str) {
+    socket
+        .write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn stream_and_deny_or_resume_and_interrupt() {
+    for resume in [false, true] {
+        timeout(Duration::from_secs(5), exercise(resume))
+            .await
+            .unwrap();
+    }
+}
+
+async fn exercise(resume: bool) {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = Api {
+        client: Client::builder().no_proxy().build().unwrap(),
+        base: format!("http://{}/api", server.local_addr().unwrap()),
+        password: "fixture".into(),
+    };
+    let mut p = crate::tests::prompt();
+    p.provider = ProviderKind::OpenCode;
+    p.session = resume.then(|| "s".into());
+    let (tx, mut events) = mpsc::channel(8);
+    let (stop, cancel) = oneshot::channel();
+    let task = tokio::spawn(async move { api.chat(p, &tx, cancel).await });
+    let (socket, _) = request(
+        &server,
+        if resume {
+            "GET /api/session/s"
+        } else {
+            "POST /api/session"
+        },
+    )
+    .await;
+    reply(
+        socket,
+        r#"{"data":{"id":"s","location":{"directory":"/"}}}"#,
+    )
+    .await;
+    assert!(matches!(events.recv().await,Some(Event::Connected(id)) if id=="s"));
+    let (mut stream, _) = request(&server, "GET /api/event").await;
+    stream
+        .write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+    let (socket, body) = request(&server, "POST /api/session/s/prompt").await;
+    assert_eq!(body["text"], "test");
+    reply(socket, "{}").await;
+    for event in [
+        json!({"type":"session.execution.succeeded","data":{"sessionID":"other"}}),
+        json!({"type":"session.text.delta","data":{"sessionID":"s","assistantMessageID":"m","ordinal":0,"delta":"hello"}}),
+        json!({"type":"session.text.ended","data":{"sessionID":"s","assistantMessageID":"m","ordinal":0,"text":"hello"}}),
+        json!({"type":"session.tool.failed","data":{"sessionID":"s","id":"tool","error":{"message":"denied"}}}),
+        json!({"type":"permission.asked","data":{"sessionID":"s","action":"read","resources":["file"],"id":"perm"}}),
+    ] {
+        stream
+            .write_all(format!("data: {event}\n\n").as_bytes())
+            .await
+            .unwrap();
+    }
+    assert!(matches!(events.recv().await,Some(Event::Text(text)) if text=="hello"));
+    assert!(
+        matches!(events.recv().await,Some(Event::Tool {failed:true,output,..}) if output=="denied")
+    );
+    let Some(Event::Approval(_, decision)) = events.recv().await else {
+        panic!()
+    };
+    if resume {
+        stop.send(()).unwrap();
+        let (socket, _) = request(&server, "POST /api/session/s/interrupt").await;
+        reply(socket, "{}").await;
+        assert!(task.await.unwrap().unwrap_err().contains("stopped"));
+    } else {
+        decision.send(false).unwrap();
+        let (socket, body) = request(&server, "POST /api/session/s/permission/perm/reply").await;
+        assert_eq!(body["decision"], "reject");
+        reply(socket, "{}").await;
+        stream.write_all(b"data: {\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"s\"}}\n\n").await.unwrap();
+        task.await.unwrap().unwrap();
+    }
+}

@@ -206,10 +206,11 @@ fn transcript_row(
             detail,
             output,
             exit_code,
+            failed,
         } => {
             let open = view.expanded.contains(&i);
             let owner = workspace.clone();
-            tool(i, summary, detail, output, *exit_code, open, cx)
+            tool(i, summary, detail, output, (*exit_code, *failed), open, cx)
                 .on_click(move |_, _, cx| {
                     owner.update(cx, |this, cx| {
                         let state = this.transcripts.get_mut(&key).unwrap();
@@ -273,12 +274,12 @@ fn tool(
     summary: &str,
     detail: &str,
     output: &str,
-    code: Option<i32>,
+    (code, failed): (Option<i32>, bool),
     open: bool,
     cx: &App,
 ) -> Stateful<Div> {
     let c = &cx.theme().colors;
-    let failed = code.is_some_and(|n| n != 0);
+    let failed = failed || code.is_some_and(|n| n != 0);
     v_flex()
         .id(("tool", i))
         .rounded(px(6.))
@@ -301,7 +302,7 @@ fn tool(
                     .size(px(14.))
                     .text_color(if failed { c.danger } else { c.success }),
                 )
-                .child(div().flex_shrink_0().child(summary.to_owned()))
+                .child(div().min_w_0().truncate().child(summary.to_owned()))
                 .child(
                     div()
                         .flex_1()
@@ -350,12 +351,14 @@ fn example() -> Vec<Entry> {
             summary: "Read 3 files".into(),
             detail: "crates/helm-db/src/lib.rs, crates/helm-core/src/lib.rs, Cargo.toml".into(),
             output: "crates/helm-db/src/lib.rs\ncrates/helm-core/src/lib.rs\nCargo.toml".into(),
+            failed: false,
             exit_code: None,
         },
         Entry::Tool {
             summary: "Edited 2 files".into(),
             detail: "crates/helm-db/src/lib.rs, crates/helm-core/src/lib.rs".into(),
             output: "crates/helm-db/src/lib.rs     +22 −5\ncrates/helm-core/src/lib.rs   +12 −3".into(),
+            failed: false,
             exit_code: None,
         },
         Entry::Assistant {
@@ -374,6 +377,7 @@ pub(super) fn recovery_result() -> Vec<Entry> {
             summary: "Ran tests".into(),
             detail: "cargo test -p helm-db recovery".into(),
             output: "$ cargo test -p helm-db recovery\n\nrunning 3 tests\ntest recovery::restores_thread ... ok\ntest recovery::restores_draft ... ok\ntest recovery::rolls_back_failed_write ... ok\n\ntest result: ok. 3 passed, 0 failed".into(),
+            failed: false,
             exit_code: Some(0),
         },
         Entry::Assistant {

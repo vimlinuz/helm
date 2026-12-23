@@ -19,6 +19,7 @@ pub enum Event {
     Tool {
         summary: String,
         output: String,
+        failed: bool,
         exit: Option<i32>,
     },
     Approval(String, oneshot::Sender<bool>),

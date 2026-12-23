@@ -9,6 +9,7 @@ use tokio::{
 };
 
 mod codex;
+mod opencode;
 
 pub struct Agents(Runtime);
 
@@ -46,7 +47,7 @@ impl Provider for Agents {
 async fn dispatch(prompt: Prompt, events: &Events, cancel: oneshot::Receiver<()>) -> Result<()> {
     match prompt.provider {
         ProviderKind::Codex => codex::run(prompt, events, cancel).await,
-        ProviderKind::OpenCode => Err("Provider unavailable".into()),
+        ProviderKind::OpenCode => opencode::run(prompt, events, cancel).await,
     }
 }
 
