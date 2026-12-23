@@ -1,0 +1,18 @@
+[formatter.nix]
+command = "nixfmt"
+includes = ["*.nix"]
+
+[formatter.rust]
+command = "rustfmt"
+options = ["--edition", "2024", "--config", "skip_children=true"]
+includes = ["*.rs"]
+
+[formatter.toml]
+command = "taplo"
+options = ["format"]
+includes = ["*.toml"]
+
+[formatter.shell]
+command = "shfmt"
+options = ["-w", "-i", "2"]
+includes = ["*.sh", ".githooks/pre-commit"]

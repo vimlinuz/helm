@@ -3,39 +3,58 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-  outputs = { nixpkgs, ... }: {
-    devShells.x86_64-linux.default =
-      let
-        pkgs = nixpkgs.legacyPackages.x86_64-linux;
-        desktop = with pkgs; [
-          wayland
-          libxkbcommon
-          libx11
-          libxcb
-          libxrandr
-          libxi
-          libxcursor
-          vulkan-loader
-          libglvnd
-          fontconfig
-          freetype
-        ];
-      in
-      pkgs.mkShell {
-        packages = with pkgs; [
-          cargo
-          rustc
-          rustfmt
-          clippy
-          rust-analyzer
-          git
-          pkg-config
-          cmake
-          ninja
-          clang
-          sqlite
-          vulkan-tools
-        ];
+  outputs =
+    { nixpkgs, ... }:
+    let
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      formatters = with pkgs; [
+        treefmt
+        nixfmt
+        rustfmt
+        taplo
+        shfmt
+      ];
+      desktop = with pkgs; [
+        wayland
+        libxkbcommon
+        libx11
+        libxcb
+        libxrandr
+        libxi
+        libxcursor
+        vulkan-loader
+        libglvnd
+        fontconfig
+        freetype
+      ];
+    in
+    {
+      formatter.x86_64-linux = pkgs.writeShellApplication {
+        name = "helm-format";
+        runtimeInputs = formatters;
+        text = ''exec treefmt "$@"'';
+      };
+      devShells.x86_64-linux.default = pkgs.mkShell {
+        shellHook = ''
+          if [ -x .githooks/pre-commit ] && ! git config --get core.hooksPath >/dev/null; then
+            git config --local core.hooksPath .githooks
+          fi
+        '';
+        packages =
+          formatters
+          ++ (with pkgs; [
+            cargo
+            rustc
+            clippy
+            rust-analyzer
+            git
+            pkg-config
+            cmake
+            ninja
+            clang
+            sqlite
+            vulkan-tools
+          ]);
 
         buildInputs =
           desktop
@@ -51,5 +70,5 @@
         # GPUI loads graphics and window system libraries at runtime.
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath desktop;
       };
-  };
+    };
 }
