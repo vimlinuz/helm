@@ -324,6 +324,7 @@ impl Workspace {
         let mut done = false;
         for event in batch {
             match event {
+                Event::Usage(usage) => thread.usage = Some(usage),
                 Event::Connected(id) => {
                     view.composer.connected = true;
                     thread.session_id = Some(id);

@@ -14,6 +14,7 @@ pub struct Prompt {
 
 #[derive(Debug)]
 pub enum Event {
+    Usage(Usage),
     Connected(String),
     Text(String),
     Tool {
@@ -49,4 +50,15 @@ pub struct Model {
     pub id: String,
     pub efforts: Vec<String>,
     pub default: bool,
+}
+
+/// Latest cumulative session counters, never a sum of successive snapshots.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Usage {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub context: Option<(u64, u64)>,
+    pub cost_usd: Option<f64>,
 }
