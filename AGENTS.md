@@ -119,3 +119,7 @@ Keep `Cargo.lock` tracked.
   diff, group related changes and use Conventional Commits with an imperative
   summary of at most 72 characters, e.g. `feat(provider): stream Codex replies`.
   Report checks run and any limitations. Push only when requested.
+
+Ctrl+` toggles the terminal for the selected project. Each project keeps its
+own shell while hidden. End shell terminates it. Use Page Up and Page Down for
+scrollback and Ctrl+Shift+V for paste. Terminal history is kept in memory.
