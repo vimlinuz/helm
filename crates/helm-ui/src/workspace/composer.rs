@@ -7,7 +7,7 @@ use gpui_kit::component::{
 };
 use helm_core::{Entry, ProviderKind, navigation::Activity};
 use sidebar::ThreadKey;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 const COMMAND: &str = "cargo test -p helm-db recovery";
 
@@ -19,10 +19,16 @@ struct Draft {
 }
 
 impl Draft {
-    fn new(key: ThreadKey, window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+    fn new(
+        key: ThreadKey,
+        initial: String,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Self {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(2, 4)
+                .default_value(initial)
                 .submit_on_enter(true)
                 .placeholder("Ask a follow-up…")
         });
@@ -30,7 +36,15 @@ impl Draft {
             &input,
             window,
             move |this, source, event, w, cx| match event {
-                InputEvent::Change => cx.notify(),
+                InputEvent::Change => {
+                    if this.transcripts[&key].composer.saved.is_none()
+                        && this.transcripts[&key].composer.draft.input == *source
+                    {
+                        this.nav.thread_mut(key).draft = source.read(cx).value().to_string();
+                        this.save_session();
+                    }
+                    cx.notify();
+                }
                 InputEvent::PressEnter { shift: false, .. }
                     if this.transcripts[&key].composer.draft.input == *source =>
                 {
@@ -57,9 +71,14 @@ pub(super) struct Composer {
 }
 
 impl Composer {
-    pub(super) fn new(key: ThreadKey, w: &mut Window, cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(
+        key: ThreadKey,
+        initial: String,
+        w: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Self {
         Self {
-            draft: Draft::new(key, w, cx),
+            draft: Draft::new(key, initial, w, cx),
             saved: None,
             waiting: false,
             reply: None,
@@ -71,7 +90,10 @@ impl Composer {
         w: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        self.saved = Some(std::mem::replace(&mut self.draft, Draft::new(key, w, cx)));
+        self.saved = Some(std::mem::replace(
+            &mut self.draft,
+            Draft::new(key, String::new(), w, cx),
+        ));
         self.waiting = true;
     }
     pub(super) fn close_example(&mut self) {
@@ -121,13 +143,19 @@ impl Workspace {
         } else {
             let thread = self.nav.thread_mut(key);
             thread.entries.extend(entries);
-            thread.updated = Instant::now();
+            thread.updated = SystemTime::now();
             thread.activity = Activity::Completed;
+            if count > 0 && matches!(thread.entries.last(), Some(Entry::User { .. })) {
+                thread.draft.clear();
+            }
         }
         view.scroller.update(cx, |s, cx| {
             s.append(count, cx);
             s.scroll_to_end(cx);
         });
+        if view.example.is_none() {
+            self.save_session();
+        }
         cx.notify();
     }
 
@@ -302,6 +330,7 @@ impl Workspace {
                                 let thread = this.nav.thread_mut(key);
                                 if thread.provider != kind {
                                     thread.provider = kind;
+                                    this.save_session();
                                     this.transcripts[&key]
                                         .composer
                                         .draft

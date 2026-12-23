@@ -45,18 +45,25 @@ pub struct Workspace {
     sidebar: bool,
     review: bool,
     nav: Navigation,
+    store: Box<dyn helm_core::SessionStore>,
     transcripts: transcript::Transcripts,
 }
 
 impl Workspace {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        session: helm_core::Session,
+        store: Box<dyn helm_core::SessionStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         Self {
             focus,
             sidebar: true,
             review: true,
-            nav: Navigation::new(window, cx),
+            nav: Navigation::new(session, window, cx),
+            store,
             transcripts: Default::default(),
         }
     }
@@ -226,7 +233,11 @@ fn status_bar(workspace: &Workspace, cx: &App) -> impl IntoElement {
             ),
         )
         .child(div().flex_1())
-        .child(workspace.session_label())
+        .child(if workspace.store.failed() {
+            "Session could not be saved"
+        } else {
+            workspace.session_label()
+        })
 }
 
 impl Render for Workspace {

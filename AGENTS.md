@@ -6,16 +6,21 @@ Keep the application small and native. The Nix shell targets x86_64 Linux.
 
 ## Current state
 
-The native GPUI Kit shell supports multiple in-memory workspaces. Use the title
+The native GPUI Kit shell supports multiple workspaces. Use the title
 bar to create or switch workspaces, Ctrl+O to add a directory, Ctrl+N to name
 a thread and Ctrl+Shift+F to search. Enter selects the first match. Ctrl+B
 toggles projects, Ctrl+Shift+B toggles changes, Ctrl+, opens settings and Ctrl+Q
-quits. Closing Helm discards navigation state. The core navigation model uses
+quits. The core navigation model uses
 append-only indices until persistence provides durable IDs. Enter sends a local
 simulated prompt and Shift+Enter inserts a newline. Drafts stay with each thread.
 Use an empty thread’s example conversation to try Deny and Allow once. The
 example has a separate draft and never runs commands. File references insert
-paths only. Live providers, Git review and SQLite are planned.
+paths only. Live providers and Git review are planned.
+
+SQLite stores a versioned session snapshot in `$XDG_DATA_HOME/helm/session.sqlite3`
+(default `~/.local/share/helm/session.sqlite3`). Workspace selection, projects,
+threads, providers, simulated history and drafts survive restart. Use a temporary
+XDG_DATA_HOME for UI tests. The example conversation stays in memory.
 
 The first milestone is one complete conversation. Open a project, create a
 thread, send a prompt, stream a reply, then reopen the saved thread after restart.

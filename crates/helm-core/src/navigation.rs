@@ -1,7 +1,7 @@
-//! Session-local navigation. Indices are stable while collections are append-only.
-use std::{path::PathBuf, time::Instant};
+//! Persisted navigation. Indices are stable while collections are append-only.
+use std::{path::PathBuf, time::SystemTime};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activity {
     Idle,
     Running,
@@ -10,14 +10,17 @@ pub enum Activity {
     Failed,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Thread {
+    pub draft: String,
     pub provider: crate::ProviderKind,
     pub entries: Vec<crate::Entry>,
     pub title: String,
     pub activity: Activity,
-    pub updated: Instant,
+    pub updated: SystemTime,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Project {
     pub path: PathBuf,
     pub threads: Vec<Thread>,
@@ -34,6 +37,7 @@ impl Project {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Workspace {
     pub name: String,
     pub projects: Vec<Project>,
@@ -81,6 +85,7 @@ impl Workspace {
         let title = title.trim();
         p.active_thread = Some(p.threads.len());
         p.threads.push(Thread {
+            draft: String::new(),
             provider: crate::ProviderKind::Codex,
             entries: Vec::new(),
             title: if title.is_empty() {
@@ -89,7 +94,7 @@ impl Workspace {
                 title.into()
             },
             activity: Activity::Idle,
-            updated: Instant::now(),
+            updated: SystemTime::now(),
         });
         self.active_project = Some(project);
     }
