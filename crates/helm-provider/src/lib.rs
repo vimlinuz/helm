@@ -9,6 +9,7 @@ use tokio::{
 };
 
 mod codex;
+mod health;
 mod opencode;
 
 pub struct Agents(Runtime);
@@ -23,6 +24,13 @@ type Events = mpsc::Sender<Event>;
 type Result<T> = std::result::Result<T, String>;
 
 impl Provider for Agents {
+    fn health(&self, kind: ProviderKind) -> oneshot::Receiver<helm_core::provider::Health> {
+        let (tx, rx) = oneshot::channel();
+        self.0.spawn(async move {
+            let _ = tx.send(health::check(kind).await);
+        });
+        rx
+    }
     fn start(&self, prompt: Prompt, saved: oneshot::Receiver<bool>) -> Turn {
         let (tx, events) = mpsc::channel(128);
         let (stop, mut cancel) = oneshot::channel();

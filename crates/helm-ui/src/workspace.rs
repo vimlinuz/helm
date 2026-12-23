@@ -51,6 +51,8 @@ pub struct Workspace {
     nav: Navigation,
     store: Box<dyn helm_core::SessionStore>,
     agents: Box<dyn helm_core::provider::Provider>,
+    health: [Option<helm_core::provider::Health>; 2],
+    probes: Vec<Task<()>>,
     transcripts: transcript::Transcripts,
 }
 
@@ -64,7 +66,7 @@ impl Workspace {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self {
+        let mut workspace = Self {
             focus,
             sidebar: true,
             review: true,
@@ -73,8 +75,12 @@ impl Workspace {
             nav: Navigation::new(session, window, cx),
             store,
             agents,
+            health: [None, None],
+            probes: Vec::new(),
             transcripts: Default::default(),
-        }
+        };
+        workspace.refresh_health(cx);
+        workspace
     }
 
     fn toggle_sidebar(&mut self, _: &ToggleSidebar, window: &mut Window, cx: &mut Context<Self>) {
@@ -292,4 +298,30 @@ fn close_button(id: &'static str, cx: &App) -> Button {
         .border_1()
         .border_color(c.border)
         .icon(Icon::new(IconName::Close).size(px(14.)))
+}
+
+impl Workspace {
+    fn refresh_health(&mut self, cx: &mut Context<Self>) {
+        use helm_core::ProviderKind;
+        self.health = [None, None];
+        self.probes = [ProviderKind::Codex, ProviderKind::OpenCode]
+            .into_iter()
+            .enumerate()
+            .map(|(i, kind)| {
+                let rx = self.agents.health(kind);
+                cx.spawn(async move |this, cx| {
+                    let health = rx.await.unwrap_or(helm_core::provider::Health {
+                        version: None,
+                        ready: false,
+                        status: "Check interrupted",
+                    });
+                    let _ = this.update(cx, |this, cx| {
+                        this.health[i] = Some(health);
+                        cx.notify();
+                    });
+                })
+            })
+            .collect();
+        cx.notify();
+    }
 }
