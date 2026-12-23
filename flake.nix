@@ -2,15 +2,27 @@
   description = "Helm Linux desktop development shell";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.rust-overlay.url = "github:oxalica/rust-overlay";
+  inputs.rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
 
   outputs =
-    { nixpkgs, ... }:
+    { nixpkgs, rust-overlay, ... }:
     let
-      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      pkgs = import nixpkgs {
+        system = "x86_64-linux";
+        overlays = [ rust-overlay.overlays.default ];
+      };
+      rust = pkgs.rust-bin.stable.latest.minimal.override {
+        extensions = [
+          "rust-src"
+          "rustfmt"
+          "clippy"
+        ];
+      };
       formatters = with pkgs; [
         treefmt
         nixfmt
-        rustfmt
+        rust
         taplo
         shfmt
       ];
@@ -43,10 +55,7 @@
         packages =
           formatters
           ++ (with pkgs; [
-            cargo
             skills
-            rustc
-            clippy
             rust-analyzer
             git
             pkg-config
@@ -66,7 +75,13 @@
             libsecret
           ]);
 
-        RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
+        FONTCONFIG_FILE = pkgs.makeFontsConf {
+          fontDirectories = [
+            pkgs.inter
+            pkgs.jetbrains-mono
+          ];
+        };
+        RUST_SRC_PATH = "${rust}/lib/rustlib/src/rust/library";
         LIBCLANG_PATH = "${pkgs.lib.getLib pkgs.llvmPackages.libclang}/lib";
         # GPUI loads graphics and window system libraries at runtime.
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath desktop;

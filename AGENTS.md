@@ -6,10 +6,12 @@ Keep the application small and native. The Nix shell targets x86_64 Linux.
 
 ## Current state
 
-The five crates compile. The binary prints its version. Core defines
-`ProviderKind` and the provider crate maps it to executable names. The desktop
-UI, provider protocols and database are planned. Check the manifests and source
-before assuming a dependency or feature exists. Update this section as features land.
+The binary opens a native GPUI Kit workspace with a title bar, resizable project,
+conversation and changes panes, and a status bar. Ctrl+B toggles projects and
+Ctrl+Shift+B toggles changes. Ctrl+Q closes the window. The panes show empty
+states. Core defines `ProviderKind` and the provider crate maps it to executable
+names. Project loading, chat, Git diffs, provider protocols and persistence are
+planned. Update this section as features land.
 
 The first milestone is one complete conversation. Open a project, create a
 thread, send a prompt, stream a reply, then reopen the saved thread after restart.

@@ -1,0 +1,29 @@
+use gpui_kit::{
+    component::{Theme, ThemeMode},
+    *,
+};
+
+pub const UI: &str = "Inter";
+pub const CODE: &str = "JetBrains Mono";
+
+pub fn init(cx: &mut App) {
+    Theme::change(ThemeMode::Dark, None, cx);
+    let theme = Theme::global_mut(cx);
+    theme.font_family = UI.into();
+    theme.mono_font_family = CODE.into();
+    theme.mono_font_size = px(13.);
+    let c = &mut theme.colors;
+    c.background = rgb(0x151719).into();
+    c.sidebar = rgb(0x101214).into();
+    c.title_bar = c.sidebar;
+    c.foreground = rgb(0xe7e9ec).into();
+    c.muted_foreground = rgb(0xa8afba).into();
+    c.border = rgb(0x34383e).into();
+    c.title_bar_border = c.border;
+    c.sidebar_border = c.border;
+    c.muted = rgb(0x202327).into();
+    c.accent = rgb(0x272b30).into();
+    c.primary = rgb(0x86c7ff).into();
+    c.primary_foreground = rgb(0x0a1622).into();
+    c.ring = c.primary;
+}

@@ -16,6 +16,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+gpui-kit = "1.1.0"
 helm-core = { path = "crates/helm-core" }
 helm-provider = { path = "crates/helm-provider" }
 helm-db = { path = "crates/helm-db" }
