@@ -26,6 +26,8 @@ pub enum Entry {
         summary: String,
         detail: String,
         output: String,
+        #[serde(default)]
+        failed: bool,
         exit_code: Option<i32>,
     },
 }

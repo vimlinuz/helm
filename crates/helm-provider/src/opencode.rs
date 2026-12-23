@@ -230,6 +230,7 @@ impl Api {
                         emit(
                             tx,
                             Event::Tool {
+                                failed: kind == "session.tool.failed",
                                 summary,
                                 output: data["error"]["message"]
                                     .as_str()

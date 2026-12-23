@@ -140,6 +140,10 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                 }
                 "item/completed" => {
                     let item = &p["item"];
+                    let failed = matches!(
+                        item["status"].as_str(),
+                        Some("failed" | "declined" | "cancelled")
+                    );
                     match item["type"].as_str() {
                         Some("agentMessage") if !streamed.remove(field(item, "id")?) => {
                             emit(tx, Event::Text(field(item, "text")?.into())).await?;
@@ -148,6 +152,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                             emit(
                                 tx,
                                 Event::Tool {
+                                    failed,
                                     summary: field(item, "command")?.into(),
                                     output: item["aggregatedOutput"]
                                         .as_str()
@@ -162,6 +167,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                             emit(
                                 tx,
                                 Event::Tool {
+                                    failed,
                                     summary: "File changes".into(),
                                     output: item["changes"].to_string(),
                                     exit: None,
@@ -173,6 +179,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                             emit(
                                 tx,
                                 Event::Tool {
+                                    failed,
                                     summary: field(item, "tool")?.into(),
                                     output: item["status"].to_string(),
                                     exit: None,

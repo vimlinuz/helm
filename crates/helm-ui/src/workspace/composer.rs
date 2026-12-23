@@ -68,6 +68,7 @@ pub(super) struct Composer {
     draft: Draft,
     saved: Option<Draft>,
     waiting: bool,
+    connected: bool,
     reply: Option<Task<()>>,
     approval: Option<(String, oneshot::Sender<bool>)>,
     stop: Option<oneshot::Sender<()>>,
@@ -84,6 +85,7 @@ impl Composer {
             draft: Draft::new(key, initial, w, cx),
             saved: None,
             waiting: false,
+            connected: false,
             reply: None,
             approval: None,
             stop: None,
@@ -142,7 +144,11 @@ impl Workspace {
         }
         match self.activity(key) {
             Activity::Waiting => "Waiting for approval",
-            Activity::Running => "Provider running",
+            Activity::Running => match self.transcripts.get(&key) {
+                Some(view) if view.composer.stop.is_none() => "Stopping…",
+                Some(view) if view.composer.connected => "Connected · Running",
+                _ => "Connecting…",
+            },
             Activity::Failed => "Turn interrupted or failed",
             _ => "Ready · Connects on send",
         }
@@ -157,7 +163,7 @@ impl Workspace {
             let thread = self.nav.thread_mut(key);
             thread.entries.extend(entries);
             thread.updated = SystemTime::now();
-            thread.activity = Activity::Completed;
+            thread.activity = Activity::Running;
             if count > 0 && matches!(thread.entries.last(), Some(Entry::User { .. })) {
                 thread.draft.clear();
             }
@@ -166,9 +172,7 @@ impl Workspace {
             s.append(count, cx);
             s.scroll_to_end(cx);
         });
-        if view.example.is_none() {
-            self.save_session();
-        }
+
         cx.notify();
     }
 
@@ -242,7 +246,6 @@ impl Workspace {
             );
             return;
         }
-        self.nav.thread_mut(key).activity = Activity::Running;
         let saved = self.store.checkpoint(self.snapshot());
         let Turn { mut events, stop } = self.agents.start(prompt, saved);
         let reply = cx.spawn_in(w, async move |this, cx| {
@@ -291,7 +294,10 @@ impl Workspace {
         let mut done = false;
         for event in batch {
             match event {
-                Event::Connected(id) => thread.session_id = Some(id),
+                Event::Connected(id) => {
+                    view.composer.connected = true;
+                    thread.session_id = Some(id);
+                }
                 Event::Text(text) => match thread.entries.last_mut() {
                     Some(Entry::Assistant { markdown, .. }) => markdown.push_str(&text),
                     _ => thread.entries.push(Entry::Assistant {
@@ -302,12 +308,14 @@ impl Workspace {
                 Event::Tool {
                     summary,
                     output,
+                    failed,
                     exit,
                 } => thread.entries.push(Entry::Tool {
                     summary,
                     detail: "Tool".into(),
                     output,
                     exit_code: exit,
+                    failed,
                 }),
                 Event::Approval(description, decision) => {
                     view.composer.approval = Some((description, decision));
@@ -316,6 +324,7 @@ impl Workspace {
                 Event::Finished(result) => {
                     done = true;
                     view.composer.approval = None;
+                    view.composer.connected = false;
                     view.composer.stop = None;
                     view.composer.reply = None;
                     thread.activity = match result {
@@ -518,6 +527,7 @@ impl Workspace {
         let action = if running || (waiting && view.example.is_none()) {
             Button::new("stop")
                 .label("Stop")
+                .disabled(view.composer.stop.is_none())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(stop) = this.transcripts.get_mut(&key).unwrap().composer.stop.take()
                     {
