@@ -9,7 +9,7 @@ verified step into main and push before the next step. Use isolated test data.
 - [x] Token usage and reported cost
 - [x] Session recovery
 - [x] Integrated terminal
-- [ ] Git worktree management
+- [x] Git worktree management
 - [ ] Parallel agents
 - [ ] Settings, themes and keyboard shortcuts
 - [ ] Linux packaging and distribution

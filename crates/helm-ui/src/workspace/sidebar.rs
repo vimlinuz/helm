@@ -1,3 +1,14 @@
+use helm_core::git::worktrees::{self, Tree};
+enum TreeAction {
+    List,
+    Create(String),
+    Merge(Tree, Tree),
+}
+enum TreeResult {
+    List(Vec<Tree>),
+    Open(PathBuf),
+    Merged,
+}
 use super::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use helm_core::navigation::{Activity, Workspace as Model};
@@ -6,6 +17,7 @@ use std::{collections::HashSet, path::PathBuf};
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Panel {
     Project,
+    Trees(usize),
     Thread(usize),
     Workspaces,
     Settings,
@@ -13,6 +25,9 @@ pub(super) enum Panel {
 
 pub(super) struct Navigation {
     spaces: Vec<Model>,
+    trees: Vec<Tree>,
+    tree_busy: bool,
+    confirm_tree: Option<usize>,
     active: usize,
     collapsed: HashSet<(usize, usize)>,
     search: Entity<InputState>,
@@ -104,6 +119,9 @@ impl Navigation {
         .detach();
         Self {
             spaces: session.spaces,
+            trees: vec![],
+            tree_busy: false,
+            confirm_tree: None,
             active: session.active,
             collapsed: HashSet::new(),
             search,
@@ -153,6 +171,12 @@ impl Workspace {
         self.sidebar = true;
         self.nav.request += 1;
         self.nav.panel = Some(panel);
+        self.nav.trees.clear();
+        self.nav.tree_busy = false;
+        self.nav.confirm_tree = None;
+        if let Panel::Trees(p) = panel {
+            self.tree_task(p, TreeAction::List, w, cx);
+        }
         self.nav.scroll.set_offset(Point::default());
         self.nav.error = None;
         if panel != Panel::Settings {
@@ -200,6 +224,10 @@ impl Workspace {
         let value = self.nav.field.read(cx).value();
         let name = value.trim();
         match self.nav.panel {
+            Some(Panel::Trees(p)) => {
+                self.tree_task(p, TreeAction::Create(name.to_owned()), w, cx);
+                return;
+            }
             Some(Panel::Project) => {
                 if name.is_empty() {
                     self.browse(w, cx);
@@ -306,9 +334,138 @@ impl Workspace {
         })
         .detach();
     }
+    fn tree_task(&mut self, p: usize, action: TreeAction, w: &mut Window, cx: &mut Context<Self>) {
+        if self.nav.tree_busy {
+            return;
+        }
+        self.nav.tree_busy = true;
+        self.nav.error = None;
+        let request = self.nav.request;
+        let dir = self.nav.current().projects[p].path.clone();
+        let task = cx.background_executor().spawn(async move {
+            match action {
+                TreeAction::List => worktrees::list(&dir).map(TreeResult::List),
+                TreeAction::Create(branch) => {
+                    worktrees::create(&dir, &branch).map(TreeResult::Open)
+                }
+                TreeAction::Merge(target, source) => {
+                    worktrees::merge(&target, &source).map(|()| TreeResult::Merged)
+                }
+            }
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                if this.nav.request != request || this.nav.panel != Some(Panel::Trees(p)) {
+                    return;
+                }
+                this.nav.tree_busy = false;
+                match result {
+                    Ok(TreeResult::List(list)) => this.nav.trees = list,
+                    Ok(TreeResult::Open(path)) => this.switch_tree(path, w, cx),
+                    Ok(TreeResult::Merged) => {
+                        this.nav.current_mut().active_project = Some(p);
+                        this.git_panel = None;
+                        this.save_session();
+                        this.cancel(w, cx);
+                    }
+                    Err(message) => this.nav.error = Some(message),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn switch_tree(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        let p = self.nav.current_mut().open_project(path);
+        self.nav.collapsed.remove(&(self.nav.active, p));
+        self.save_session();
+        self.cancel(w, cx);
+    }
+
+    fn tree_rows(&self, p: usize, cx: &Context<Self>) -> impl IntoElement {
+        let mut rows = v_flex()
+            .id("trees")
+            .max_h(px(188.))
+            .overflow_y_scroll()
+            .gap(px(4.));
+        if self.nav.tree_busy {
+            return rows.child("Working…");
+        }
+        let Some(target) = self.nav.trees.first() else {
+            return rows;
+        };
+        rows = rows.child(format!(
+            "Target · {}",
+            if target.branch.is_empty() {
+                "detached"
+            } else {
+                &target.branch
+            }
+        ));
+        for (i, source) in self.nav.trees.iter().enumerate().skip(1) {
+            let dir = source.directory.clone();
+            let label = if source.branch.is_empty() {
+                dir.display().to_string()
+            } else {
+                source.branch.clone()
+            };
+            let confirm = self.nav.confirm_tree == Some(i);
+            let target = target.clone();
+            let source = source.clone();
+            rows = rows.child(
+                v_flex()
+                    .gap(px(3.))
+                    .child(
+                        Button::new(("open-tree", i))
+                            .compact()
+                            .ghost()
+                            .label(label)
+                            .tooltip(dir.display().to_string())
+                            .on_click(
+                                cx.listener(move |s, _, w, cx| s.switch_tree(dir.clone(), w, cx)),
+                            ),
+                    )
+                    .when(
+                        !target.branch.is_empty()
+                            && !source.head.is_empty()
+                            && target.head != source.head,
+                        |r| {
+                            r.child(
+                                Button::new(("merge-tree", i))
+                                    .compact()
+                                    .label(if confirm {
+                                        format!("Confirm → {}", target.branch)
+                                    } else {
+                                        format!("Fast-forward · {:.8}", source.head)
+                                    })
+                                    .on_click(cx.listener(move |s, _, w, cx| {
+                                        if confirm {
+                                            s.nav.confirm_tree = None;
+                                            s.tree_task(
+                                                p,
+                                                TreeAction::Merge(target.clone(), source.clone()),
+                                                w,
+                                                cx,
+                                            );
+                                        } else {
+                                            s.nav.confirm_tree = Some(i);
+                                            cx.notify();
+                                        }
+                                    })),
+                            )
+                        },
+                    ),
+            );
+        }
+        rows
+    }
     fn panel(&self, panel: Panel, cx: &Context<Self>) -> impl IntoElement {
         let title = match panel {
             Panel::Project => "Add project".into(),
+            Panel::Trees(p) => format!("Trees · {}", self.nav.current().projects[p].name()),
             Panel::Thread(i) => format!("New thread · {}", self.nav.current().projects[i].name()),
             Panel::Workspaces => "Workspaces".into(),
             Panel::Settings => "Settings".into(),
@@ -392,6 +549,10 @@ impl Workspace {
             }
         }
         let (hint, action) = match panel {
+            Panel::Trees(p) => {
+                content = content.child(self.tree_rows(p, cx));
+                ("New branch from HEAD", "Create worktree")
+            }
             Panel::Project => ("Folder path", "Open"),
             Panel::Thread(_) => ("Thread title (optional)", "Create"),
             _ => ("New workspace name", "Create"),
@@ -504,6 +665,16 @@ impl Workspace {
                                 w.focus(&s.focus, cx);
                                 cx.notify();
                             })),
+                    )
+                    .child(
+                        Button::new(("trees", p))
+                            .compact()
+                            .ghost()
+                            .label("Trees")
+                            .tooltip("Manage Git worktrees")
+                            .on_click(
+                                cx.listener(move |s, _, w, cx| s.show(Panel::Trees(p), w, cx)),
+                            ),
                     )
                     .child(
                         Button::new(("new", p))

@@ -1,4 +1,5 @@
 //! Local Git operations. Call only from background workers.
+pub mod worktrees;
 use std::{
     ffi::OsStr,
     fs,

@@ -123,3 +123,8 @@ Keep `Cargo.lock` tracked.
 Ctrl+` toggles the terminal for the selected project. Each project keeps its
 own shell while hidden. End shell terminates it. Use Page Up and Page Down for
 scrollback and Ctrl+Shift+V for paste. Terminal history is kept in memory.
+
+Use Trees beside a project to open a linked checkout or create a new branch
+from its HEAD in a sibling directory. Confirm a fast-forward only after reviewing
+the source commit. Both directories must be clean. Helm leaves the branch and
+worktree on disk after the merge.
