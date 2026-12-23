@@ -184,7 +184,7 @@ impl Api {
             _=&mut cancel=>return Err("Stopped before sending.".into()),
             id=self.session(&p)=>id?,
         };
-        emit(tx, Event::Connected(id.clone())).await?;
+        connected(tx, id.clone()).await?;
         let mut active = false;
         let result = tokio::select! {
             biased;
