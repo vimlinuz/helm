@@ -52,7 +52,11 @@ impl Navigation {
         &self.spaces[space].projects[project].threads[thread]
     }
 
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(
+        session: helm_core::Session,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Self {
         // Refresh relative timestamps even when there is no input or agent traffic.
         cx.spawn(async |view, cx| {
             loop {
@@ -99,14 +103,14 @@ impl Navigation {
         })
         .detach();
         Self {
-            spaces: vec![Model::new("Local".into())],
-            active: 0,
+            spaces: session.spaces,
+            active: session.active,
             collapsed: HashSet::new(),
             search,
             field,
             panel: None,
             error: None,
-            show_times: true,
+            show_times: session.show_times,
             request: 0,
             scroll: ScrollHandle::new(),
         }
@@ -123,6 +127,13 @@ impl Navigation {
 }
 
 impl Workspace {
+    pub(super) fn save_session(&self) {
+        self.store.save(helm_core::Session {
+            spaces: self.nav.spaces.clone(),
+            active: self.nav.active,
+            show_times: self.nav.show_times,
+        });
+    }
     pub(super) fn breadcrumb(&self) -> String {
         let current = self.nav.current();
         let Some(project) = current.project() else {
@@ -176,6 +187,7 @@ impl Workspace {
     }
     fn select_thread(&mut self, p: usize, t: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.nav.current_mut().select(p, t);
+        self.save_session();
         self.nav.collapsed.remove(&(self.nav.active, p));
         self.cancel(w, cx);
     }
@@ -193,6 +205,7 @@ impl Workspace {
             }
             Some(Panel::Thread(p)) => {
                 self.nav.current_mut().create_thread(p, name);
+                self.save_session();
                 self.nav.collapsed.remove(&(self.nav.active, p));
             }
             Some(Panel::Workspaces) => {
@@ -210,6 +223,7 @@ impl Workspace {
                 }
                 self.nav.active = self.nav.spaces.len();
                 self.nav.spaces.push(Model::new(name.into()));
+                self.save_session();
             }
             _ => return,
         }
@@ -274,6 +288,7 @@ impl Workspace {
                 match result {
                     Ok(path) => {
                         let p = this.nav.current_mut().open_project(path);
+                        this.save_session();
                         this.nav.collapsed.remove(&(this.nav.active, p));
                         this.cancel(w, cx);
                     }
@@ -320,6 +335,7 @@ impl Workspace {
                         })
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.nav.show_times = !s.nav.show_times;
+                            s.save_session();
                             cx.notify();
                         })),
                 )
@@ -339,6 +355,7 @@ impl Workspace {
                         .when(i == self.nav.active, |b| b.icon(IconName::Check))
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.nav.active = i;
+                            s.save_session();
                             s.cancel(w, cx);
                         })),
                 );
@@ -449,6 +466,7 @@ impl Workspace {
                             )
                             .on_click(cx.listener(move |s, _, w, cx| {
                                 s.nav.current_mut().active_project = Some(p);
+                                s.save_session();
                                 let key = (s.nav.active, p);
                                 if !s.nav.collapsed.remove(&key) && active && !filtering {
                                     s.nav.collapsed.insert(key);
@@ -508,7 +526,11 @@ impl Workspace {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(c.muted_foreground)
-                                    .child(age(thread.updated.elapsed().as_secs())),
+                                    .child(age(thread
+                                        .updated
+                                        .elapsed()
+                                        .unwrap_or_default()
+                                        .as_secs())),
                             )
                         })
                         .on_click(cx.listener(move |s, _, w, cx| s.select_thread(p, t, w, cx))),
