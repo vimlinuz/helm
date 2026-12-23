@@ -48,6 +48,7 @@
       };
       devShells.x86_64-linux.default = pkgs.mkShell {
         shellHook = ''
+          export HELM_SHELL="${pkgs.bashInteractive}/bin/bash"
           if [ -x .githooks/pre-commit ] && ! git config --get core.hooksPath >/dev/null; then
             git config --local core.hooksPath .githooks
           fi

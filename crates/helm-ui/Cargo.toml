@@ -12,3 +12,5 @@ workspace = true
 helm-core.workspace = true
 gpui-kit.workspace = true
 tokio.workspace = true
+portable-pty.workspace = true
+vt100.workspace = true

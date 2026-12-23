@@ -8,7 +8,7 @@ verified step into main and push before the next step. Use isolated test data.
 - [x] Live validation attempted once per provider in disposable repositories
 - [x] Token usage and reported cost
 - [x] Session recovery
-- [ ] Integrated terminal
+- [x] Integrated terminal
 - [ ] Git worktree management
 - [ ] Parallel agents
 - [ ] Settings, themes and keyboard shortcuts

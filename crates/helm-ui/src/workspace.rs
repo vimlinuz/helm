@@ -1,6 +1,7 @@
 mod composer;
 mod review;
 mod sidebar;
+mod terminal;
 mod transcript;
 use crate::theme;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -18,6 +19,7 @@ actions!(
     helm,
     [
         ToggleSidebar,
+        ToggleTerminal,
         ToggleChanges,
         ExpandReview,
         CloseWindow,
@@ -32,6 +34,7 @@ actions!(
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-b", ToggleSidebar, None),
+        KeyBinding::new("ctrl-`", ToggleTerminal, None),
         KeyBinding::new("ctrl-shift-b", ToggleChanges, None),
         KeyBinding::new("ctrl-q", CloseWindow, None),
         KeyBinding::new("ctrl-n", NewThread, None),
@@ -44,6 +47,8 @@ pub fn bind_keys(cx: &mut App) {
 
 pub struct Workspace {
     focus: FocusHandle,
+    shells: std::collections::HashMap<std::path::PathBuf, Entity<terminal::Terminal>>,
+    terminal_open: bool,
     sidebar: bool,
     review: bool,
     expanded: bool,
@@ -68,6 +73,8 @@ impl Workspace {
         window.focus(&focus, cx);
         let mut workspace = Self {
             focus,
+            shells: Default::default(),
+            terminal_open: false,
             sidebar: true,
             review: true,
             expanded: false,
@@ -144,6 +151,13 @@ impl Workspace {
                         .child(self.breadcrumb()),
                 )
                 .child(div().flex_1())
+                .child(
+                    Button::new("terminal")
+                        .compact()
+                        .label("Terminal")
+                        .tooltip("Toggle terminal (Ctrl+`)")
+                        .on_click(|_, w, cx| w.dispatch_action(Box::new(ToggleTerminal), cx)),
+                )
                 .child(
                     Button::new("changes")
                         .compact()
@@ -258,6 +272,7 @@ impl Render for Workspace {
         v_flex()
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(Self::toggle_terminal))
             .on_action(cx.listener(|this, _: &NewThread, w, cx| this.new_thread(w, cx)))
             .on_action(cx.listener(|this, _: &AddProject, w, cx| this.show(Panel::Project, w, cx)))
             .on_action(cx.listener(|this, _: &Settings, w, cx| this.show(Panel::Settings, w, cx)))
@@ -276,6 +291,9 @@ impl Render for Workspace {
             .text_size(px(13.))
             .child(self.title_bar(cx))
             .child(div().flex_1().min_h_0().child(self.panes(window, cx)))
+            .when_some(self.terminal_panel(window, cx), |root, panel| {
+                root.child(panel)
+            })
             .child(status_bar(self, cx))
     }
 }
