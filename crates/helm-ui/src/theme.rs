@@ -6,13 +6,42 @@ use gpui_kit::{
 pub const UI: &str = "Inter";
 pub const CODE: &str = "JetBrains Mono";
 
-pub fn init(cx: &mut App) {
-    Theme::change(ThemeMode::Dark, None, cx);
+pub fn init(light: bool, cx: &mut App) {
+    Theme::change(
+        if light {
+            ThemeMode::Light
+        } else {
+            ThemeMode::Dark
+        },
+        None,
+        cx,
+    );
     let theme = Theme::global_mut(cx);
     theme.font_family = UI.into();
     theme.mono_font_family = CODE.into();
     theme.mono_font_size = px(13.);
     let c = &mut theme.colors;
+    if light {
+        c.background = rgb(0xfafbfd).into();
+        c.sidebar = rgb(0xeff2f6).into();
+        c.title_bar = c.sidebar;
+        c.foreground = rgb(0x182432).into();
+        c.muted_foreground = rgb(0x4e6071).into();
+        c.border = rgb(0xcbd3dd).into();
+        c.title_bar_border = c.border;
+        c.sidebar_border = c.border;
+        c.muted = rgb(0xe5ebf2).into();
+        c.accent = rgb(0xd7e6fa).into();
+        c.primary = rgb(0x155fa5).into();
+        c.primary_foreground = rgb(0xffffff).into();
+        c.ring = c.primary;
+        c.warning = rgb(0x945200).into();
+        c.success = rgb(0x176a3f).into();
+        theme.tokens.button_primary.background = c.primary.into();
+        theme.tokens.button_primary_hover.background = rgb(0x124e88).into();
+        theme.tokens.button_primary_active.background = rgb(0x0e3965).into();
+        return;
+    }
     c.background = rgb(0x151719).into();
     c.sidebar = rgb(0x101214).into();
     c.title_bar = c.sidebar;

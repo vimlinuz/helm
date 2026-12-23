@@ -20,6 +20,9 @@ actions!(
     [
         ToggleSidebar,
         ToggleTerminal,
+        ToggleTheme,
+        ActiveAgents,
+        ProjectTrees,
         ToggleChanges,
         ExpandReview,
         CloseWindow,
@@ -33,6 +36,9 @@ actions!(
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("ctrl-shift-l", ToggleTheme, None),
+        KeyBinding::new("ctrl-shift-a", ActiveAgents, None),
+        KeyBinding::new("ctrl-shift-w", ProjectTrees, None),
         KeyBinding::new("ctrl-b", ToggleSidebar, None),
         KeyBinding::new("ctrl-`", ToggleTerminal, None),
         KeyBinding::new("ctrl-shift-b", ToggleChanges, None),
@@ -273,6 +279,16 @@ impl Render for Workspace {
         v_flex()
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(|this, _: &ToggleTheme, _, cx| this.toggle_theme(cx)))
+            .on_action(cx.listener(|this, _: &ActiveAgents, w, cx| this.show(Panel::Agents, w, cx)))
+            .on_action(cx.listener(|this, _: &ProjectTrees, w, cx| {
+                let panel = this
+                    .nav
+                    .current()
+                    .active_project
+                    .map_or(Panel::Project, Panel::Trees);
+                this.show(panel, w, cx);
+            }))
             .on_action(cx.listener(Self::toggle_terminal))
             .on_action(cx.listener(|this, _: &NewThread, w, cx| this.new_thread(w, cx)))
             .on_action(cx.listener(|this, _: &AddProject, w, cx| this.show(Panel::Project, w, cx)))

@@ -183,6 +183,7 @@ mod tests {
         let (stale, other) = Store::open(&path)?;
         session.spaces.push(Workspace::new("Work".into()));
         session.active = 1;
+        session.light = true;
         let ws = &mut session.spaces[1];
         ws.open_project("/test".into());
         ws.create_thread(0, "First");
@@ -207,6 +208,7 @@ mod tests {
         assert!(!other.checkpoint(stale).blocking_recv()?);
         drop(other);
         let (restored, store) = Store::open(&path)?;
+        assert!(restored.light);
         let thread = restored.spaces[restored.active].thread().unwrap();
         assert_eq!(thread.draft, "draft 39\nλ");
         assert_eq!(thread.provider, ProviderKind::OpenCode);

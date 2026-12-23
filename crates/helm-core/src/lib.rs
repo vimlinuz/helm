@@ -34,6 +34,8 @@ pub enum Entry {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Session {
+    #[serde(default)]
+    pub light: bool,
     pub spaces: Vec<navigation::Workspace>,
     pub active: usize,
     pub show_times: bool,
@@ -45,6 +47,7 @@ impl Default for Session {
             spaces: vec![navigation::Workspace::new("Local".into())],
             active: 0,
             show_times: true,
+            light: false,
         }
     }
 }

@@ -36,6 +36,8 @@ pub(super) struct Navigation {
     panel: Option<Panel>,
     error: Option<String>,
     show_times: bool,
+    light: bool,
+    guide: bool,
     request: usize,
     scroll: ScrollHandle,
 }
@@ -143,6 +145,8 @@ impl Navigation {
             panel: None,
             error: None,
             show_times: session.show_times,
+            light: session.light,
+            guide: false,
             request: 0,
             scroll: ScrollHandle::new(),
         }
@@ -159,6 +163,13 @@ impl Navigation {
 }
 
 impl Workspace {
+    pub(super) fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        self.nav.light = !self.nav.light;
+        theme::init(self.nav.light, cx);
+        self.save_session();
+        cx.refresh_windows();
+        cx.notify();
+    }
     pub(super) fn save_session(&self) {
         self.store.save(self.snapshot());
     }
@@ -167,6 +178,7 @@ impl Workspace {
             spaces: self.nav.spaces.clone(),
             active: self.nav.active,
             show_times: self.nav.show_times,
+            light: self.nav.light,
         }
     }
     pub(super) fn breadcrumb(&self) -> String {
@@ -595,6 +607,16 @@ impl Workspace {
             return content;
         }
         if panel == Panel::Settings {
+            content = content.child(
+                Button::new("theme")
+                    .compact()
+                    .label(if self.nav.light {
+                        "Use dark theme"
+                    } else {
+                        "Use light theme"
+                    })
+                    .on_click(cx.listener(|s, _, _, cx| s.toggle_theme(cx))),
+            );
             for (name, health) in ["Codex", "OpenCode"].into_iter().zip(&self.health) {
                 let version = health
                     .as_ref()
@@ -639,7 +661,48 @@ impl Workspace {
                     div()
                         .text_color(cx.theme().muted_foreground)
                         .child("Workspace data is saved locally."),
-                );
+                )
+                .child(
+                    Button::new("shortcut-guide")
+                        .compact()
+                        .ghost()
+                        .label(if self.nav.guide {
+                            "Hide shortcuts"
+                        } else {
+                            "Keyboard shortcuts"
+                        })
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.nav.guide = !s.nav.guide;
+                            cx.notify();
+                        })),
+                )
+                .when(self.nav.guide, |mut col| {
+                    for (label, keys) in [
+                        ("Project", "Ctrl+O"),
+                        ("Thread", "Ctrl+N"),
+                        ("Search", "Ctrl+Shift+F"),
+                        ("Agents", "Ctrl+Shift+A"),
+                        ("Worktrees", "Ctrl+Shift+W"),
+                        ("Terminal", "Ctrl+`"),
+                        ("Projects", "Ctrl+B"),
+                        ("Changes", "Ctrl+Shift+B"),
+                        ("Theme", "Ctrl+Shift+L"),
+                        ("Settings", "Ctrl+,"),
+                        ("Close panel", "Esc"),
+                        ("Quit", "Ctrl+Q"),
+                    ] {
+                        col = col.child(
+                            h_flex().justify_between().child(label).child(
+                                div()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .font_family(theme::CODE)
+                                    .text_size(px(12.))
+                                    .child(keys),
+                            ),
+                        );
+                    }
+                    col
+                });
         }
         if panel == Panel::Workspaces {
             for (i, space) in self.nav.spaces.iter().enumerate() {
