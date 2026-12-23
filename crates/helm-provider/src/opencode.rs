@@ -104,8 +104,47 @@ impl Api {
         )
         .await
     }
+    // OpenCode can start listening before plugins publish the model catalog.
+    // Check availability without ever retrying a submitted prompt.
+    async fn wait_for_model(&self, selected: Option<&Value>) -> Result<()> {
+        let path = if selected.is_some() {
+            "/model"
+        } else {
+            "/model/default"
+        };
+        let check = async {
+            loop {
+                let snapshot = self
+                    .request(self.client.get(format!("{}{path}", self.base)))
+                    .await?
+                    .json::<Value>()
+                    .await
+                    .map_err(|_| "Invalid OpenCode model inventory")?;
+                let data = &snapshot["data"];
+                let ready = match selected {
+                    None => data["id"].is_string() && data["enabled"] != false,
+                    Some(model) => data.as_array().is_some_and(|items| {
+                        items.iter().any(|m| {
+                            m["id"] == model["id"]
+                                && m["providerID"] == model["providerID"]
+                                && m["enabled"] != false
+                        })
+                    }),
+                };
+                if ready {
+                    return Ok(());
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        };
+        timeout(Duration::from_secs(8),check).await.map_err(|_|"OpenCode has no available matching model. Check authentication and refresh providers. Nothing was sent.")?
+    }
+
     async fn session(&self, p: &Prompt) -> Result<String> {
         let selected = p.model.as_deref().map(model).transpose()?;
+        if p.session.is_none() || selected.is_some() {
+            self.wait_for_model(selected.as_ref()).await?;
+        }
         if let Some(id) = &p.session {
             let path = format!("/session/{}", identifier(id)?);
             let info = self
