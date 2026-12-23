@@ -90,6 +90,15 @@ async fn exercise(resume: bool) {
     let (tx, mut events) = mpsc::channel(8);
     let (stop, cancel) = oneshot::channel();
     let task = tokio::spawn(async move { api.chat(p, &tx, cancel).await });
+    if !resume {
+        for body in [
+            r#"{"data":null}"#,
+            r#"{"data":{"id":"test","enabled":true}}"#,
+        ] {
+            let (socket, _) = request(&server, "GET /api/model/default").await;
+            reply(socket, body).await;
+        }
+    }
     let (socket, _) = request(
         &server,
         if resume {
