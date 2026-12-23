@@ -133,3 +133,7 @@ Run concurrent prompts in different project directories or worktrees. The
 Agents button lists running turns and approvals across all workspaces. Open a
 turn to review a request, or stop that turn independently. Helm blocks another
 turn in the same canonical project directory until the current one finishes.
+
+Ctrl+Shift+A opens active agents, Ctrl+Shift+W opens worktrees, Ctrl+Shift+L
+switches light/dark mode and Ctrl+, shows settings and the keyboard guide.
+Theme and timestamp preferences persist in SQLite.

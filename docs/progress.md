@@ -11,7 +11,7 @@ verified step into main and push before the next step. Use isolated test data.
 - [x] Integrated terminal
 - [x] Git worktree management
 - [x] Parallel agents
-- [ ] Settings, themes and keyboard shortcuts
+- [x] Settings, themes and keyboard shortcuts
 - [ ] Linux packaging and distribution
 
 ## Live checks

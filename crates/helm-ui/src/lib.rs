@@ -11,7 +11,7 @@ pub fn run(
 ) {
     application().with_assets(assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
-        theme::init(cx);
+        theme::init(session.light, cx);
         workspace::bind_keys(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
