@@ -44,6 +44,7 @@
           formatters
           ++ (with pkgs; [
             cargo
+            skills
             rustc
             clippy
             rust-analyzer
