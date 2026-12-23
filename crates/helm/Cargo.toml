@@ -1,0 +1,15 @@
+[package]
+name = "helm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+helm-core.workspace = true
+helm-db.workspace = true
+helm-provider.workspace = true
+helm-ui.workspace = true

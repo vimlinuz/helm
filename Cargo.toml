@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/helm",
+  "crates/helm-core",
+  "crates/helm-provider",
+  "crates/helm-db",
+  "crates/helm-ui",
+]
+default-members = ["crates/helm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+helm-core = { path = "crates/helm-core" }
+helm-provider = { path = "crates/helm-provider" }
+helm-db = { path = "crates/helm-db" }
+helm-ui = { path = "crates/helm-ui" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "warn"
