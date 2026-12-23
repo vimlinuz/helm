@@ -11,7 +11,8 @@ bar to create or switch workspaces, Ctrl+O to add a directory, Ctrl+N to name
 a thread and Ctrl+Shift+F to search. Enter selects the first match. Ctrl+B
 toggles projects, Ctrl+Shift+B toggles changes, Ctrl+, opens settings and Ctrl+Q
 quits. The core navigation model uses
-append-only indices within a saved snapshot. Enter sends a prompt to the selected
+stable indices while the app runs. Removed threads are omitted from saved snapshots.
+Enter sends a prompt to the selected
 provider and Shift+Enter inserts a newline. Drafts stay with each thread.
 Use an empty thread’s example conversation to try Deny and Allow once. The
 example has a separate draft and never runs commands. File references insert

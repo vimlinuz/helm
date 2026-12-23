@@ -9,7 +9,7 @@ pub fn run(
     store: Box<dyn helm_core::SessionStore>,
     agents: Box<dyn helm_core::provider::Provider>,
 ) {
-    application().with_assets(assets::Assets).run(move |cx| {
+    application().with_assets(assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         theme::init(session.light, cx);
         workspace::bind_keys(cx);

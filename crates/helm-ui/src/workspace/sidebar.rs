@@ -10,9 +10,11 @@ enum TreeResult {
     Merged,
 }
 use super::*;
+mod threads;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use helm_core::navigation::{Activity, Workspace as Model};
 use std::{collections::HashSet, path::PathBuf};
+use threads::ThreadSelection;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Panel {
@@ -25,6 +27,7 @@ pub(super) enum Panel {
 }
 
 pub(super) struct Navigation {
+    selection: ThreadSelection,
     spaces: Vec<Model>,
     trees: Vec<Tree>,
     tree_busy: bool,
@@ -134,6 +137,7 @@ impl Navigation {
         })
         .detach();
         Self {
+            selection: Default::default(),
             spaces: session.spaces,
             trees: vec![],
             tree_busy: false,
@@ -174,8 +178,12 @@ impl Workspace {
         self.store.save(self.snapshot());
     }
     pub(super) fn snapshot(&self) -> helm_core::Session {
+        let mut spaces = self.nav.spaces.clone();
+        for project in spaces.iter_mut().flat_map(|s| &mut s.projects) {
+            project.compact_snapshot();
+        }
         helm_core::Session {
-            spaces: self.nav.spaces.clone(),
+            spaces,
             active: self.nav.active,
             show_times: self.nav.show_times,
             light: self.nav.light,
@@ -196,6 +204,7 @@ impl Workspace {
         self.expanded = false;
         self.sidebar = true;
         self.nav.request += 1;
+        self.nav.selection.clear();
         self.nav.panel = Some(panel);
         self.nav.trees.clear();
         self.nav.tree_busy = false;
@@ -226,12 +235,14 @@ impl Workspace {
     pub(super) fn search_threads(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.expanded = false;
         self.sidebar = true;
+        self.nav.selection.clear();
         self.nav.panel = None;
         self.nav.search.update(cx, |input, cx| input.focus(w, cx));
         cx.notify();
     }
     pub(super) fn cancel(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.nav.request += 1;
+        self.nav.selection.clear();
         self.nav.panel = None;
         self.nav.error = None;
         self.nav
@@ -247,6 +258,9 @@ impl Workspace {
         self.cancel(w, cx);
     }
     fn submit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.finish_rename(w, cx) {
+            return;
+        }
         let value = self.nav.field.read(cx).value();
         let name = value.trim();
         match self.nav.panel {
@@ -862,53 +876,7 @@ impl Workspace {
             if !expanded {
                 continue;
             }
-            for t in hits {
-                let thread = &project.threads[t];
-                let selected = active && project.active_thread == Some(t);
-                let (mark, color) = match self.activity((self.nav.active, p, t)) {
-                    Activity::Idle => ("○", c.muted_foreground),
-                    Activity::Running => ("◌", c.primary),
-                    Activity::Waiting => ("◆", c.warning),
-                    Activity::Completed => ("●", c.success),
-                    Activity::Failed => ("!", c.danger),
-                };
-                rows = rows.child(
-                    h_flex()
-                        .id(SharedString::from(format!("thread-{p}-{t}")))
-                        .h(px(32.))
-                        .ml(px(6.))
-                        .px(px(7.))
-                        .gap(px(6.))
-                        .rounded(px(5.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(c.accent))
-                        .when(selected, |d| {
-                            d.bg(c.muted).border_1().border_color(c.border)
-                        })
-                        .child(div().text_color(color).child(mark))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .truncate()
-                                .when(!selected, |d| d.text_color(c.muted_foreground))
-                                .child(thread.title.clone()),
-                        )
-                        .when(nav.show_times, |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(c.muted_foreground)
-                                    .child(age(thread
-                                        .updated
-                                        .elapsed()
-                                        .unwrap_or_default()
-                                        .as_secs())),
-                            )
-                        })
-                        .on_click(cx.listener(move |s, _, w, cx| s.select_thread(p, t, w, cx))),
-                );
-            }
+            rows = rows.children(self.thread_rows(p, &hits, filtering, cx));
         }
         rows
     }
@@ -918,26 +886,31 @@ impl Workspace {
         v_flex()
             .size_full()
             .bg(c.sidebar)
-            .child(
-                v_flex()
-                    .p(px(8.))
-                    .gap(px(8.))
-                    .border_b_1()
-                    .border_color(c.border)
-                    .child(
-                        Button::new("new-thread")
-                            .accessibility_label("New thread")
-                            .child(sidebar_label(IconName::Plus, "New thread", "Ctrl+N", cx))
-                            .compact()
-                            .tooltip("New thread (Ctrl+N)")
-                            .on_click(cx.listener(|s, _, w, cx| s.new_thread(w, cx))),
-                    )
-                    .child(
-                        Input::new(&self.nav.search)
-                            .prefix(IconName::Search)
-                            .cleanable(true),
-                    ),
-            )
+            .when(!self.nav.selection.keys.is_empty(), |d| {
+                d.child(self.selection_bar(cx))
+            })
+            .when(self.nav.selection.keys.is_empty(), |d| {
+                d.child(
+                    v_flex()
+                        .p(px(8.))
+                        .gap(px(8.))
+                        .border_b_1()
+                        .border_color(c.border)
+                        .child(
+                            Button::new("new-thread")
+                                .accessibility_label("New thread")
+                                .child(sidebar_label(IconName::Plus, "New thread", "Ctrl+N", cx))
+                                .compact()
+                                .tooltip("New thread (Ctrl+N)")
+                                .on_click(cx.listener(|s, _, w, cx| s.new_thread(w, cx))),
+                        )
+                        .child(
+                            Input::new(&self.nav.search)
+                                .prefix(IconName::Search)
+                                .cleanable(true),
+                        ),
+                )
+            })
             .child(
                 div()
                     .id("navigation")

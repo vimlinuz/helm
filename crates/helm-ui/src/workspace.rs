@@ -27,6 +27,7 @@ actions!(
         ExpandReview,
         CloseWindow,
         NewThread,
+        RenameThread,
         AddProject,
         SearchThreads,
         Settings,
@@ -43,6 +44,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-`", ToggleTerminal, None),
         KeyBinding::new("ctrl-shift-b", ToggleChanges, None),
         KeyBinding::new("ctrl-q", CloseWindow, None),
+        KeyBinding::new("f2", RenameThread, None),
         KeyBinding::new("ctrl-n", NewThread, None),
         KeyBinding::new("ctrl-o", AddProject, None),
         KeyBinding::new("ctrl-shift-f", SearchThreads, None),
@@ -290,6 +292,11 @@ impl Render for Workspace {
                 this.show(panel, w, cx);
             }))
             .on_action(cx.listener(Self::toggle_terminal))
+            .on_action(cx.listener(|this, _: &RenameThread, w, cx| {
+                if let Some((key, _)) = this.nav.selected_thread() {
+                    this.rename_thread(key, w, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &NewThread, w, cx| this.new_thread(w, cx)))
             .on_action(cx.listener(|this, _: &AddProject, w, cx| this.show(Panel::Project, w, cx)))
             .on_action(cx.listener(|this, _: &Settings, w, cx| this.show(Panel::Settings, w, cx)))

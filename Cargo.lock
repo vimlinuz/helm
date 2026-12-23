@@ -3083,6 +3083,7 @@ dependencies = [
 name = "helm-core"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.4",
  "serde",
  "tokio",
 ]
@@ -3116,6 +3117,7 @@ dependencies = [
  "gpui-kit",
  "helm-core",
  "portable-pty",
+ "serde_json",
  "tokio",
  "vt100",
 ]
