@@ -230,7 +230,7 @@ fn shortcut(label: &'static str, keys: &'static str, cx: &App) -> impl IntoEleme
             .bg(cx.theme().muted)
             .border_1()
             .border_color(cx.theme().border)
-            .rounded(px(4.))
+            .rounded(theme::BADGE_RADIUS)
             .px(px(5.))
             .py(px(2.))
             .child(keys),
@@ -342,7 +342,7 @@ fn close_button(id: &'static str, cx: &App) -> Button {
         )
         .bg(c.muted)
         .size(px(32.))
-        .rounded(px(5.))
+        .rounded(theme::CONTROL_RADIUS)
         .border_1()
         .border_color(c.border)
         .icon(Icon::new(IconName::Close).size(px(14.)))

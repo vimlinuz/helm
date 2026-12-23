@@ -129,7 +129,7 @@ impl Workspace {
             })
             .child(
                 div()
-                    .rounded(px(4.))
+                    .rounded(theme::BADGE_RADIUS)
                     .px(px(7.))
                     .py(px(3.))
                     .bg(c.muted)
@@ -312,7 +312,7 @@ fn tool(
     let failed = failed || code.is_some_and(|n| n != 0);
     v_flex()
         .id(("tool", i))
-        .rounded(px(6.))
+        .rounded(theme::CONTROL_RADIUS)
         .border_1()
         .border_color(c.border)
         .bg(c.sidebar)
