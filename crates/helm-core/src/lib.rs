@@ -35,10 +35,33 @@ pub enum Entry {
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Session {
     #[serde(default)]
+    pub picker: ModelPreferences,
+    #[serde(default)]
     pub light: bool,
+    /// An explicitly saved empty string delegates model selection to OpenCode.
+    #[serde(default = "default_opencode_model")]
+    pub opencode_model: String,
     pub spaces: Vec<navigation::Workspace>,
     pub active: usize,
     pub show_times: bool,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct ModelPreferences {
+    pub favorites: Vec<(ProviderKind, String)>,
+    pub recent: Vec<(ProviderKind, String, std::time::SystemTime)>,
+    pub codex_model: String,
+    pub prefer_opencode: bool,
+    pub remember: bool,
+    pub hide_free: bool,
+    pub hide_context: bool,
+    pub show_disabled: bool,
+    pub codex_effort: Option<String>,
+}
+
+fn default_opencode_model() -> String {
+    "opencode/big-pickle".into()
 }
 
 impl Default for Session {
@@ -48,6 +71,8 @@ impl Default for Session {
             active: 0,
             show_times: true,
             light: false,
+            picker: Default::default(),
+            opencode_model: default_opencode_model(),
         }
     }
 }

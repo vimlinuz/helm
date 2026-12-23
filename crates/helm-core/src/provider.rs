@@ -45,8 +45,13 @@ pub struct Health {
     pub ready: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Model {
+    pub name: String,
+    pub disabled: bool,
+    pub context: Option<u64>,
+    pub free: bool,
+    pub details: String,
     pub id: String,
     pub efforts: Vec<String>,
     pub default: bool,

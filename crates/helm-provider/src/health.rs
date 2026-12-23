@@ -75,6 +75,9 @@ pub(super) async fn check(kind: ProviderKind) -> Health {
         match kind {
             ProviderKind::Codex => codex::models().await,
             ProviderKind::OpenCode => {
+                if let Ok(Ok(models)) = timeout(Duration::from_secs(7), opencode::models()).await {
+                    return Ok(models);
+                }
                 let list = output("opencode", &["models", "--standalone"]).await?;
                 Ok(list
                     .lines()
@@ -84,6 +87,7 @@ pub(super) async fn check(kind: ProviderKind) -> Health {
                         id: line.into(),
                         efforts: vec![],
                         default: false,
+                        ..Default::default()
                     })
                     .collect())
             }

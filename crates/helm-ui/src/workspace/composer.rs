@@ -1,8 +1,9 @@
 use super::*;
 use gpui_kit::component::{
-    Disableable,
-    input::{Input, InputEvent, InputState, Textarea, TextareaState},
+    Disableable, Sizable,
+    input::{InputEvent, Textarea, TextareaState},
     menu::{DropdownMenu, PopupMenuItem},
+    progress::ProgressCircle,
 };
 use helm_core::provider::{Event, Prompt, Turn};
 use helm_core::{Entry, ProviderKind, navigation::Activity};
@@ -12,9 +13,9 @@ use tokio::sync::oneshot;
 
 const COMMAND: &str = "cargo test -p helm-db recovery";
 
-struct Draft {
-    input: Entity<TextareaState>,
-    model: Entity<InputState>,
+pub(super) struct Draft {
+    pub(super) input: Entity<TextareaState>,
+
     picker_error: bool,
 }
 
@@ -22,7 +23,7 @@ impl Draft {
     fn new(
         key: ThreadKey,
         initial: String,
-        initial_model: String,
+
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Self {
@@ -31,7 +32,7 @@ impl Draft {
                 .auto_grow(2, 4)
                 .default_value(initial)
                 .submit_on_enter(true)
-                .placeholder("Ask a follow-up…")
+                .placeholder("Ask Helm to build, fix, or explain…")
         });
         cx.subscribe_in(
             &input,
@@ -55,37 +56,16 @@ impl Draft {
             },
         )
         .detach();
-        let model = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(initial_model)
-                .placeholder("Provider default")
-        });
-        cx.subscribe(&model, move |this, source, event, cx| {
-            if matches!(event, InputEvent::Change)
-                && this.transcripts[&key].example.is_none()
-                && this.transcripts[&key].composer.draft.model == source
-            {
-                let thread = this.nav.thread_mut(key);
-                let value = source.read(cx).value().to_string();
-                if thread.model != value {
-                    thread.model = value;
-                    thread.effort = None;
-                    this.save_session();
-                    cx.notify();
-                }
-            }
-        })
-        .detach();
         Self {
             input,
-            model,
+
             picker_error: false,
         }
     }
 }
 
 pub(super) struct Composer {
-    draft: Draft,
+    pub(super) draft: Draft,
     saved: Option<Draft>,
     waiting: bool,
     connected: bool,
@@ -98,12 +78,12 @@ impl Composer {
     pub(super) fn new(
         key: ThreadKey,
         initial: String,
-        initial_model: String,
+
         w: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Self {
         Self {
-            draft: Draft::new(key, initial, initial_model, w, cx),
+            draft: Draft::new(key, initial, w, cx),
             saved: None,
             waiting: false,
             connected: false,
@@ -120,7 +100,7 @@ impl Composer {
     ) {
         self.saved = Some(std::mem::replace(
             &mut self.draft,
-            Draft::new(key, String::new(), String::new(), w, cx),
+            Draft::new(key, String::new(), w, cx),
         ));
         self.waiting = true;
     }
@@ -249,7 +229,7 @@ impl Workspace {
         {
             return;
         }
-        let model = draft.model.read(cx).value();
+        let model = &self.nav.thread_at(key).model;
         let thread = self.nav.thread_at(key);
         let prompt = Prompt {
             directory: self.nav.current().project().unwrap().path.clone(),
@@ -469,62 +449,14 @@ impl Workspace {
         let waiting = activity == Activity::Waiting;
         let running = activity == Activity::Running;
         let thread = self.nav.thread_at(key);
-        let locked = view.example.is_some() || !thread.entries.is_empty();
+
         let codex = view.example.is_some() || thread.provider == ProviderKind::Codex;
-        let provider = if codex { "Codex" } else { "OpenCode" };
         let c = &cx.theme().colors;
         let owner = cx.weak_entity();
-        let provider_picker = Button::new("provider")
-            .ghost()
-            .compact()
-            .label(provider)
-            .icon(if locked {
-                IconName::Check
-            } else {
-                IconName::ChevronDown
-            })
-            .disabled(locked)
-            .dropdown_menu(move |mut menu, _, _| {
-                for (name, kind) in [
-                    ("Codex", ProviderKind::Codex),
-                    ("OpenCode", ProviderKind::OpenCode),
-                ] {
-                    let owner = owner.clone();
-                    menu = menu.item(PopupMenuItem::new(name).checked(name == provider).on_click(
-                        move |_, w, cx| {
-                            let _ = owner.update(cx, |this, cx| {
-                                if !this.nav.thread_at(key).entries.is_empty()
-                                    || this.transcripts[&key].example.is_some()
-                                {
-                                    return;
-                                }
-                                let thread = this.nav.thread_mut(key);
-                                if thread.provider != kind {
-                                    thread.provider = kind;
-                                    thread.model.clear();
-                                    thread.effort = None;
-                                    this.save_session();
-                                    this.transcripts[&key]
-                                        .composer
-                                        .draft
-                                        .model
-                                        .update(cx, |s, cx| s.set_value("", w, cx));
-                                    cx.notify();
-                                }
-                            });
-                        },
-                    ));
-                }
-                menu
-            });
-        let owner = cx.weak_entity();
         let reasoning = thread.effort.clone();
-        let models = self.health[usize::from(!codex)]
-            .as_ref()
-            .map(|h| h.models.clone())
-            .unwrap_or_default();
-        let efforts = models
+        let efforts = self.health[usize::from(!codex)]
             .iter()
+            .flat_map(|h| &h.models)
             .find(|m| {
                 if thread.model.is_empty() {
                     m.default
@@ -533,7 +465,7 @@ impl Workspace {
                 }
             })
             .map(|m| m.efforts.clone())
-            .unwrap_or_else(|| vec!["low".into(), "medium".into(), "high".into()]);
+            .unwrap_or_default();
         let controls = h_flex()
             .id("composer-controls")
             .flex_1()
@@ -558,72 +490,22 @@ impl Workspace {
                     .tooltip("Mention files")
                     .on_click(cx.listener(move |this, _, w, cx| this.pick_files(key, true, w, cx))),
             )
-            .child(provider_picker)
-            .child(
-                div()
-                    .w(px(144.))
-                    .flex_shrink_0()
-                    .child(Input::new(&draft.model).appearance(false)),
-            )
-            .when(view.example.is_none(), |row| {
-                let owner = cx.weak_entity();
-                let selected = thread.model.clone();
-                row.child(
-                    Button::new("model-list")
-                        .ghost()
-                        .compact()
-                        .icon(IconName::ChevronDown)
-                        .tooltip("Choose a model or type a custom ID")
-                        .dropdown_menu(move |mut menu, _, _| {
-                            menu = menu.scrollable(true).max_h(px(340.));
-                            for name in std::iter::once(String::new())
-                                .chain(models.iter().map(|m| m.id.clone()))
-                            {
-                                let owner = owner.clone();
-                                let label = if name.is_empty() {
-                                    "Provider default".to_owned()
-                                } else {
-                                    name.clone()
-                                };
-                                menu = menu.item(
-                                    PopupMenuItem::new(label)
-                                        .checked(name == selected)
-                                        .on_click(move |_, w, cx| {
-                                            let _ = owner.update(cx, |this, cx| {
-                                                let thread = this.nav.thread_mut(key);
-                                                if thread.model != name {
-                                                    thread.model = name.clone();
-                                                    thread.effort = None;
-                                                    this.save_session();
-                                                    cx.notify();
-                                                }
-                                                this.transcripts[&key].composer.draft.model.update(
-                                                    cx,
-                                                    |input, cx| {
-                                                        input.set_value(name.clone(), w, cx)
-                                                    },
-                                                );
-                                            });
-                                        }),
-                                );
-                            }
-                            menu
-                        }),
-                )
-            })
+            .child(self.model_button(key, cx))
             .when(
-                codex && view.example.is_none() && !efforts.is_empty(),
+                view.example.is_none() && (!efforts.is_empty() || reasoning.is_some()),
                 |row| {
                     row.child(
                         Button::new("reasoning")
                             .ghost()
                             .compact()
-                            .label(format!(
-                                "Effort · {}",
-                                reasoning.as_deref().unwrap_or("Auto")
-                            ))
+                            .label(reasoning.clone().unwrap_or_else(|| "Auto".to_owned()))
                             .icon(IconName::ChevronDown)
                             .dropdown_menu(move |mut menu, _, _| {
+                                menu = menu.label(if codex {
+                                    "Reasoning effort"
+                                } else {
+                                    "Model variant"
+                                });
                                 for level in
                                     std::iter::once(None).chain(efforts.iter().cloned().map(Some))
                                 {
@@ -654,7 +536,6 @@ impl Workspace {
         } else {
             Button::new("send")
                 .primary()
-                .label("Send")
                 .icon(IconName::ArrowUp)
                 .disabled(busy || !can_send(activity, &draft.input.read(cx).value()))
                 .tooltip(if waiting {
@@ -726,6 +607,12 @@ impl Workspace {
                             .p(px(5.))
                             .gap(px(6.))
                             .child(controls)
+                            .when_some(thread.usage.as_ref().and_then(|u|u.context).filter(|(_,limit)|*limit>0&&view.example.is_none()),|d,(used,limit)|{
+                                let percent=100.*used as f32/limit as f32;
+                                d.child(h_flex().gap(px(4.)).text_size(px(11.)).text_color(c.muted_foreground)
+                                .child(ProgressCircle::new("context").with_size(px(15.)).value(percent).color(c.primary).accessibility_label("Context used"))
+                                .child(format!("{percent:.0}%")))
+                            })
                             .child(action),
                     ),
             )

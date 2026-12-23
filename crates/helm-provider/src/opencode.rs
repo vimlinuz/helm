@@ -16,12 +16,22 @@ struct Api {
 }
 
 pub(super) async fn run(p: Prompt, tx: &Events, mut cancel: oneshot::Receiver<()>) -> Result<()> {
+    let (api, mut child) = tokio::select! {
+        _=&mut cancel=>return Err("Stopped during OpenCode startup.".into()),
+        result=launch(&p.directory)=>result?,
+    };
+    let result = api.chat(p, tx, cancel).await;
+    let _ = child.kill().await;
+    result
+}
+
+async fn launch(directory: &std::path::Path) -> Result<(Api, tokio::process::Child)> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
     let password = format!("{:032x}", u128::from_ne_bytes(bytes));
     let mut child = Command::new("opencode")
         .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
-        .current_dir(&p.directory)
+        .current_dir(directory)
         .env("OPENCODE_SERVER_PASSWORD", &password)
         .env("OPENCODE_SERVER_USERNAME", "opencode")
         .stdin(Stdio::null())
@@ -41,11 +51,10 @@ pub(super) async fn run(p: Prompt, tx: &Events, mut cancel: oneshot::Receiver<()
         }
         Err("OpenCode exited before startup. Helm requires OpenCode 2.5.".to_owned())
     };
-    let port = tokio::select! {
-        _=&mut cancel=>return Err("Stopped during OpenCode startup.".into()),
-        port=timeout(Duration::from_secs(30),startup)=>port.map_err(|_|"OpenCode startup timed out")??,
-    };
-    let drain = tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+    let port = timeout(Duration::from_secs(30), startup)
+        .await
+        .map_err(|_| "OpenCode startup timed out")??;
+    tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
     let api = Api {
         client: Client::builder()
             .no_proxy()
@@ -55,10 +64,72 @@ pub(super) async fn run(p: Prompt, tx: &Events, mut cancel: oneshot::Receiver<()
         base: format!("http://127.0.0.1:{port}/api"),
         password,
     };
-    let result = api.chat(p, tx, cancel).await;
+    Ok((api, child))
+}
+
+pub(super) async fn models() -> Result<Vec<helm_core::provider::Model>> {
+    let (api, mut child) = launch(std::path::Path::new("/")).await?;
+    let data = api
+        .request(api.client.get(format!("{}/model", api.base)))
+        .await?
+        .json::<Value>()
+        .await
+        .map_err(|_| "Invalid model list")?;
     let _ = child.kill().await;
-    drain.abort();
-    result
+    let models: Vec<_> = data["data"]
+        .as_array()
+        .ok_or("Missing models")?
+        .iter()
+        .filter_map(catalog_model)
+        .collect();
+    if !models.iter().any(|m| !m.disabled) {
+        return Err("No models".into());
+    }
+    Ok(models)
+}
+
+fn catalog_model(m: &Value) -> Option<helm_core::provider::Model> {
+    let id = format!("{}/{}", m["providerID"].as_str()?, m["id"].as_str()?);
+    let costs = m["cost"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let free = !costs.is_empty()
+        && costs.iter().all(|t| {
+            ["/input", "/output", "/cache/read", "/cache/write"]
+                .iter()
+                .all(|p| t.pointer(p).and_then(Value::as_f64) == Some(0.))
+        });
+    let mut details = Vec::new();
+    if let Some(n) = m["limit"]["output"].as_u64() {
+        details.push(format!("{n} output tokens"));
+    }
+    if m["capabilities"]["tools"] == true {
+        details.push("Tools".into());
+    }
+    if m["capabilities"]["input"]
+        .as_array()
+        .is_some_and(|v| v.iter().any(|x| x == "image"))
+    {
+        details.push("Vision".into());
+    }
+    if let [rate] = costs
+        && let (Some(i), Some(o)) = (rate["input"].as_f64(), rate["output"].as_f64())
+    {
+        details.push(format!("Listed per 1M tokens · ${i} input · ${o} output"));
+    }
+    Some(helm_core::provider::Model {
+        id,
+        name: m["name"].as_str().unwrap_or_default().into(),
+        disabled: m["enabled"] == false,
+        context: m["limit"]["context"].as_u64(),
+        free,
+        details: details.join(" · "),
+        efforts: m["variants"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v["id"].as_str().map(str::to_owned))
+            .collect(),
+        default: false,
+    })
 }
 
 fn identifier(value: &str) -> Result<&str> {
@@ -78,6 +149,24 @@ fn model(value: &str) -> Result<Value> {
         .filter(|(p, id)| !p.is_empty() && !id.is_empty())
         .ok_or("Use provider/model for OpenCode, or leave the model blank.")?;
     Ok(json!({"providerID":provider,"id":id}))
+}
+
+fn execution_error(error: &Value, selected: &Value) -> String {
+    let message = error["message"].as_str().unwrap_or("OpenCode turn failed");
+    // Copilot can reject a model even when the OpenCode inventory enables it.
+    // Read only the error code. Response bodies may contain private data.
+    let rejected = error["response"]["body"]
+        .as_str()
+        .and_then(|body| serde_json::from_str::<Value>(body).ok())
+        .is_some_and(|body| body["error"]["code"] == "model_not_supported");
+    if rejected || message == "The requested model is not supported." {
+        let provider = selected["providerID"].as_str().unwrap_or("unknown");
+        let id = selected["id"].as_str().unwrap_or("unknown");
+        return format!(
+            "OpenCode: {provider}/{id} was rejected by the provider. Choose another model in the composer, then restore the prompt and send it again. Set a default for new threads in Settings."
+        );
+    }
+    message.into()
 }
 
 impl Api {
@@ -106,7 +195,8 @@ impl Api {
     }
     // OpenCode can start listening before plugins publish the model catalog.
     // Check availability without ever retrying a submitted prompt.
-    async fn wait_for_model(&self, selected: Option<&Value>) -> Result<()> {
+    async fn resolve_model(&self, requested: Option<&str>, variant: Option<&str>) -> Result<Value> {
+        let selected = requested.map(model).transpose()?;
         let path = if selected.is_some() {
             "/model"
         } else {
@@ -121,30 +211,45 @@ impl Api {
                     .await
                     .map_err(|_| "Invalid OpenCode model inventory")?;
                 let data = &snapshot["data"];
-                let ready = match selected {
-                    None => data["id"].is_string() && data["enabled"] != false,
-                    Some(model) => data.as_array().is_some_and(|items| {
-                        items.iter().any(|m| {
-                            m["id"] == model["id"]
-                                && m["providerID"] == model["providerID"]
-                                && m["enabled"] != false
+                let candidate = match &selected {
+                    None => Some(data),
+                    Some(wanted) => data.as_array().and_then(|items| {
+                        items.iter().find(|m| {
+                            m["id"] == wanted["id"] && m["providerID"] == wanted["providerID"]
                         })
                     }),
                 };
-                if ready {
-                    return Ok(());
+                if let Some(m) = candidate
+                    && m["enabled"] != false
+                    && let (Some(provider), Some(id)) = (m["providerID"].as_str(), m["id"].as_str())
+                    && !provider.is_empty()
+                    && !id.is_empty()
+                {
+                    let mut reference = json!({"providerID":provider,"id":id});
+                    if let Some(v) = variant
+                        && !m["variants"]
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(|item| item["id"] == v))
+                    {
+                        return Err(
+                            "OpenCode no longer offers this variant. Select Auto or another model."
+                                .into(),
+                        );
+                    }
+                    if let Some(variant) = variant.or_else(|| m["variant"].as_str()) {
+                        reference["variant"] = json!(variant);
+                    }
+                    return Ok(reference);
                 }
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
         };
-        timeout(Duration::from_secs(8),check).await.map_err(|_|"OpenCode has no available matching model. Check authentication and refresh providers. Nothing was sent.")?
+        timeout(Duration::from_secs(8), check).await.map_err(|_| {
+            "No matching OpenCode model is available. Check authentication or choose a different model. Nothing was sent."
+        })?
     }
 
-    async fn session(&self, p: &Prompt) -> Result<String> {
-        let selected = p.model.as_deref().map(model).transpose()?;
-        if p.session.is_none() || selected.is_some() {
-            self.wait_for_model(selected.as_ref()).await?;
-        }
+    async fn session(&self, p: &Prompt, selected: &Value) -> Result<String> {
         if let Some(id) = &p.session {
             let path = format!("/session/{}", identifier(id)?);
             let info = self
@@ -160,8 +265,8 @@ impl Api {
             if info["data"]["location"]["directory"] != json!(p.directory) {
                 return Err("OpenCode session belongs to a different directory.".into());
             }
-            if let Some(model) = selected {
-                self.post(&format!("{path}/model"), json!({"model":model}))
+            if info["data"]["model"] != *selected {
+                self.post(&format!("{path}/model"), json!({"model":selected}))
                     .await?;
             }
             return Ok(id.clone());
@@ -179,17 +284,22 @@ impl Api {
     }
 
     async fn chat(&self, p: Prompt, tx: &Events, mut cancel: oneshot::Receiver<()>) -> Result<()> {
+        let selected = tokio::select! {
+            biased;
+            _=&mut cancel=>return Err("Stopped before sending.".into()),
+            model=self.resolve_model(p.model.as_deref(),p.effort.as_deref())=>model?,
+        };
         let id = tokio::select! {
             biased;
             _=&mut cancel=>return Err("Stopped before sending.".into()),
-            id=self.session(&p)=>id?,
+            id=self.session(&p,&selected)=>id?,
         };
         connected(tx, id.clone()).await?;
         let mut active = false;
         let result = tokio::select! {
             biased;
             _=cancel=>Err("OpenCode turn stopped.".to_owned()),
-            result=self.stream(&id,p.text,tx,&mut active)=>result,
+            result=self.stream(&id,p.text,tx,&mut active,&selected)=>result,
         };
         if active && let Err(error) = &result {
             let path = format!("/session/{id}/interrupt");
@@ -201,7 +311,14 @@ impl Api {
         result
     }
 
-    async fn stream(&self, id: &str, text: String, tx: &Events, active: &mut bool) -> Result<()> {
+    async fn stream(
+        &self,
+        id: &str,
+        text: String,
+        tx: &Events,
+        active: &mut bool,
+        selected: &Value,
+    ) -> Result<()> {
         let mut response = timeout(
             Duration::from_secs(15),
             self.request(self.client.get(format!("{}/event", self.base))),
@@ -332,10 +449,7 @@ impl Api {
                         return Err("OpenCode interrupted the turn.".into());
                     }
                     "session.execution.failed" => {
-                        return Err(data["error"]["message"]
-                            .as_str()
-                            .unwrap_or("OpenCode turn failed")
-                            .into());
+                        return Err(execution_error(&data["error"], selected));
                     }
                     _ => {}
                 }

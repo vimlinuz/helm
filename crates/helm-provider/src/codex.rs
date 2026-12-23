@@ -60,6 +60,8 @@ pub(super) async fn models() -> Result<Vec<helm_core::provider::Model>> {
             }
             models.push(helm_core::provider::Model {
                 id: field(item, "model")?.into(),
+                name: item["displayName"].as_str().unwrap_or_default().into(),
+                details: item["description"].as_str().unwrap_or_default().into(),
                 default: item["isDefault"] == true,
                 efforts: item["supportedReasoningEfforts"]
                     .as_array()
@@ -67,6 +69,7 @@ pub(super) async fn models() -> Result<Vec<helm_core::provider::Model>> {
                     .flatten()
                     .filter_map(|v| v["reasoningEffort"].as_str().map(String::from))
                     .collect(),
+                ..Default::default()
             });
         }
         cursor = page["nextCursor"].clone();

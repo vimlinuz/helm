@@ -1,4 +1,5 @@
 mod composer;
+mod picker;
 mod review;
 mod sidebar;
 mod terminal;
@@ -18,6 +19,7 @@ use sidebar::{Navigation, Panel};
 actions!(
     helm,
     [
+        PickModel,
         ToggleSidebar,
         ToggleTerminal,
         ToggleTheme,
@@ -36,6 +38,7 @@ actions!(
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("ctrl-m", PickModel, None),
         KeyBinding::new("ctrl-shift-l", ToggleTheme, None),
         KeyBinding::new("ctrl-shift-a", ActiveAgents, None),
         KeyBinding::new("ctrl-shift-w", ProjectTrees, None),
@@ -64,6 +67,7 @@ pub struct Workspace {
     agents: Box<dyn helm_core::provider::Provider>,
     health: [Option<helm_core::provider::Health>; 2],
     probes: Vec<Task<()>>,
+    picker: Option<picker::Picker>,
     transcripts: transcript::Transcripts,
 }
 
@@ -90,6 +94,7 @@ impl Workspace {
             agents,
             health: [None, None],
             probes: Vec::new(),
+            picker: None,
             transcripts: Default::default(),
         };
         workspace.refresh_health(cx);
@@ -179,6 +184,13 @@ impl Workspace {
     }
 
     fn panes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.nav.panel == Some(Panel::Settings) {
+            return h_flex()
+                .size_full()
+                .child(div().w(px(248.)).h_full().child(self.sidebar_view(cx)))
+                .child(self.provider_settings(cx))
+                .into_any_element();
+        }
         let panel = self.review_panel(window, cx);
         if self.expanded && self.review {
             return panel;
@@ -278,6 +290,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .track_focus(&self.focus)
+            .on_action(cx.listener(|s, _: &PickModel, w, cx| s.toggle_picker(w, cx)))
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(|this, _: &ToggleTheme, _, cx| this.toggle_theme(cx)))
             .on_action(cx.listener(|this, _: &ActiveAgents, w, cx| this.show(Panel::Agents, w, cx)))

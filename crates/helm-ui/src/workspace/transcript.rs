@@ -56,13 +56,7 @@ impl Workspace {
             .transcripts
             .entry(key)
             .or_insert_with(|| TranscriptView {
-                composer: Composer::new(
-                    key,
-                    thread.draft.clone(),
-                    thread.model.clone(),
-                    window,
-                    cx,
-                ),
+                composer: Composer::new(key, thread.draft.clone(), window, cx),
                 scroller: cx.new(|cx| MessageScrollerState::new(thread.entries.len(), cx)),
                 expanded: HashSet::new(),
                 example: None,
