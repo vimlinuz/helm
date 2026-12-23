@@ -218,6 +218,45 @@ impl Workspace {
         }
     }
 
+    pub(super) fn restore_thread(
+        &mut self,
+        key: ThreadKey,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let thread = self.nav.thread_mut(key);
+        if let Some(text) = thread.recover_prompt() {
+            if let Some(view) = self.transcripts.get(&key) {
+                view.composer.draft.input.update(cx, |s, cx| {
+                    s.set_value(text, w, cx);
+                    s.focus(w, cx);
+                });
+            }
+            self.save_session();
+            cx.notify();
+        }
+    }
+    pub(super) fn fresh_thread(&mut self, key: ThreadKey, cx: &mut Context<Self>) {
+        let thread = self.nav.thread_mut(key);
+        if thread.activity == Activity::Failed {
+            thread.session_id = None;
+            thread.usage = None;
+            thread.entries.push(Entry::Assistant {
+                detail: "Session".into(),
+                markdown: "The next prompt starts a new session. Earlier messages stay local."
+                    .into(),
+            });
+            thread.activity = Activity::Idle;
+            if let Some(view) = self.transcripts.get(&key) {
+                view.scroller.update(cx, |s, cx| {
+                    s.append(1, cx);
+                    s.scroll_to_end(cx);
+                });
+            }
+            self.save_session();
+            cx.notify();
+        }
+    }
     fn send(&mut self, key: ThreadKey, w: &mut Window, cx: &mut Context<Self>) {
         if self.nav.selected_thread().map(|(k, _)| k) != Some(key) {
             return;
@@ -309,6 +348,10 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let offscreen = self
+            .nav
+            .selected_thread()
+            .is_none_or(|(selected, _)| selected != key);
         let view = self.transcripts.get_mut(&key).unwrap();
         let thread = self.nav.thread_mut(key);
         let before = thread.entries.len();
@@ -347,6 +390,7 @@ impl Workspace {
                 }
                 Event::Finished(result) => {
                     done = true;
+                    thread.unread = offscreen;
                     view.composer.approval = None;
                     view.composer.connected = false;
                     view.composer.stop = None;
@@ -560,24 +604,12 @@ impl Workspace {
                         .child(Button::new("restore-prompt").compact().label("Restore prompt").disabled(!can_restore)
                             .tooltip("Copy the last prompt into an empty draft without sending")
                             .on_click(cx.listener(move |this,_,w,cx|{
-                                let thread=this.nav.thread_mut(key);
-                                if let Some(text)=thread.recover_prompt(){
-                                    this.transcripts[&key].composer.draft.input.update(cx,|s,cx|{s.set_value(text,w,cx);s.focus(w,cx);});
-                                    this.save_session();cx.notify();
-                                }
+                                this.restore_thread(key,w,cx);
                             })))
                         .when(has_session,|row|row.child(Button::new("disconnect-session").compact().label("Start fresh")
                             .tooltip("Keep local history and use a new provider session on the next send")
                             .on_click(cx.listener(move |this,_,_,cx|{
-                                let thread=this.nav.thread_mut(key);
-                                if thread.activity==Activity::Failed{
-                                    thread.session_id=None;
-                                    thread.usage=None;
-                                    thread.entries.push(Entry::Assistant{detail:"Session".into(),markdown:"The next prompt starts a new session. Earlier messages stay local.".into()});
-                                    thread.activity=Activity::Idle;
-                                    this.transcripts[&key].scroller.update(cx,|s,cx|{s.append(1,cx);s.scroll_to_end(cx);});
-                                    this.save_session();cx.notify();
-                                }
+                                this.fresh_thread(key,cx);
                             }))))
                     ))
             })

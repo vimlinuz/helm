@@ -12,6 +12,17 @@ pub enum Activity {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Thread {
+    #[serde(default = "new_thread_id")]
+    pub id: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(default)]
+    pub unread: bool,
+    // Vacant indices stay reserved until the next launch.
+    #[serde(skip)]
+    pub removed: bool,
     #[serde(default)]
     pub usage: Option<crate::provider::Usage>,
     #[serde(default)]
@@ -35,7 +46,38 @@ pub struct Project {
     pub active_thread: Option<usize>,
 }
 
+fn new_thread_id() -> String {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).expect("Linux random source");
+    format!("{:032x}", u128::from_le_bytes(bytes))
+}
+
 impl Project {
+    pub fn archive(&mut self, i: usize, archived: bool) {
+        self.threads[i].archived = archived;
+        if archived && self.active_thread == Some(i) {
+            self.active_thread = self.threads.iter().rposition(|t| !t.removed && !t.archived);
+        }
+    }
+
+    pub fn remove(&mut self, i: usize) {
+        self.archive(i, true);
+        let t = &mut self.threads[i];
+        t.removed = true;
+        t.entries = Vec::new();
+        t.draft = String::new();
+        t.session_id = None;
+        t.title = String::new();
+    }
+
+    /// Only compact an owned snapshot. Live UI callbacks use the original indices.
+    pub fn compact_snapshot(&mut self) {
+        if let Some(i) = self.active_thread {
+            self.active_thread = Some(self.threads[..i].iter().filter(|t| !t.removed).count());
+        }
+        self.threads.retain(|t| !t.removed);
+    }
+
     pub fn name(&self) -> String {
         self.path
             .file_name()
@@ -93,6 +135,11 @@ impl Workspace {
         let title = title.trim();
         p.active_thread = Some(p.threads.len());
         p.threads.push(Thread {
+            id: new_thread_id(),
+            pinned: false,
+            archived: false,
+            unread: false,
+            removed: false,
             usage: None,
             model: String::new(),
             effort: None,
@@ -114,6 +161,7 @@ impl Workspace {
     pub fn select(&mut self, project: usize, thread: usize) {
         self.active_project = Some(project);
         self.projects[project].active_thread = Some(thread);
+        self.projects[project].threads[thread].unread = false;
     }
 
     pub fn matches(&self, query: &str) -> Vec<(usize, Vec<usize>)> {
@@ -123,14 +171,20 @@ impl Workspace {
             .enumerate()
             .filter_map(|(i, project)| {
                 let all = query.is_empty() || project.name().to_lowercase().contains(&query);
-                let hits: Vec<_> = project
+                let mut hits: Vec<_> = project
                     .threads
                     .iter()
                     .enumerate()
                     .rev()
-                    .filter(|(_, thread)| all || thread.title.to_lowercase().contains(&query))
+                    .filter(|(_, thread)| {
+                        !thread.removed && (all || thread.title.to_lowercase().contains(&query))
+                    })
                     .map(|(j, _)| j)
                     .collect();
+                hits.sort_by_key(|&i| {
+                    let t = &project.threads[i];
+                    (t.archived, !t.pinned)
+                });
                 (all || !hits.is_empty()).then_some((i, hits))
             })
             .collect()
@@ -187,6 +241,27 @@ mod tests {
 }
 
 impl Thread {
+    /// A local copy has its own provider session from the first send.
+    pub fn fork(&self, title: String, count: usize) -> Self {
+        Self {
+            id: new_thread_id(),
+            title,
+            entries: self.entries.iter().take(count).cloned().collect(),
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            provider: self.provider,
+            activity: Activity::Idle,
+            updated: SystemTime::now(),
+            draft: String::new(),
+            pinned: false,
+            archived: false,
+            unread: false,
+            removed: false,
+            session_id: None,
+            usage: None,
+        }
+    }
+
     /// Restore text for review without overwriting edits or dispatching a turn.
     pub fn recover_prompt(&mut self) -> Option<String> {
         if self.activity != Activity::Failed || !self.draft.is_empty() {
@@ -218,4 +293,51 @@ fn recovery_preserves_newer_drafts_and_never_dispatches() {
     thread.draft.clear();
     assert_eq!(thread.recover_prompt().as_deref(), Some("edit"));
     assert_eq!(thread.activity, Activity::Failed);
+}
+
+#[test]
+fn pin_archive_and_delete_preserve_live_keys_and_snapshot_selection() {
+    let mut ws = Workspace::new("Local".into());
+    let p = ws.open_project("/repo".into());
+    for title in ["First", "Second", "Third"] {
+        ws.create_thread(p, title);
+    }
+    ws.projects[p].threads[0].pinned = true;
+    ws.projects[p].archive(1, true);
+    assert_eq!(ws.matches(""), [(p, vec![0, 2, 1])]);
+    ws.projects[p].remove(0);
+    assert_eq!(ws.matches(""), [(p, vec![2, 1])]);
+    let id = ws.thread().unwrap().id.clone();
+    let mut snapshot = ws.clone();
+    snapshot.projects[p].compact_snapshot();
+    assert_eq!(snapshot.projects[p].active_thread, Some(1));
+    assert_eq!(snapshot.thread().unwrap().id, id);
+    assert_eq!(ws.projects[p].active_thread, Some(2));
+    ws.projects[p].archive(2, true);
+    assert!(ws.thread().is_none());
+    ws.projects[p].archive(1, false);
+    ws.select(p, 1);
+    assert_eq!(ws.thread().unwrap().title, "Second");
+}
+
+#[test]
+fn fork_has_independent_identity_and_session() {
+    let mut ws = Workspace::new("Local".into());
+    let p = ws.open_project("/repo".into());
+    ws.create_thread(p, "Source");
+    let source = &mut ws.projects[p].threads[0];
+    source.session_id = Some("local-provider".into());
+    source.draft = "private draft".into();
+    source.entries = vec![
+        crate::Entry::User {
+            detail: String::new(),
+            text: "hello".into()
+        };
+        2
+    ];
+    let fork = source.fork("Fork".into(), 1);
+    assert_ne!(source.id, fork.id);
+    assert_eq!(source.entries.len(), 2);
+    assert_eq!(fork.entries, source.entries[..1]);
+    assert!(fork.session_id.is_none() && fork.draft.is_empty());
 }

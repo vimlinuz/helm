@@ -228,6 +228,9 @@ mod tests {
         ws.create_thread(0, "Second");
         ws.select(0, 0);
         let t = &mut ws.projects[0].threads[0];
+        let id = t.id.clone();
+        t.pinned = true;
+        t.unread = true;
         t.provider = ProviderKind::OpenCode;
         t.model = "mock/test".into();
         t.effort = Some("high".into());
@@ -252,6 +255,8 @@ mod tests {
         assert_eq!(restored.picker.recent[0].1, "abc");
         assert!(restored.picker.remember);
         let thread = restored.spaces[restored.active].thread().unwrap();
+        assert_eq!(thread.id, id);
+        assert!(thread.pinned && thread.unread);
         assert_eq!(thread.draft, "draft 39\nλ");
         assert_eq!(thread.provider, ProviderKind::OpenCode);
         assert_eq!(thread.entries.len(), 2);

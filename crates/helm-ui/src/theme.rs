@@ -58,6 +58,8 @@ pub fn init(light: bool, cx: &mut App) {
     c.title_bar_border = c.border;
     c.sidebar_border = c.border;
     c.muted = rgb(0x202327).into();
+    c.popover = c.muted;
+    c.popover_foreground = c.foreground;
     c.accent = rgb(0x272b30).into();
     c.primary = rgb(0x86c7ff).into();
     c.primary_foreground = rgb(0x0a1622).into();
