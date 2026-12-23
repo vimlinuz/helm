@@ -3096,6 +3096,7 @@ name = "helm-provider"
 version = "0.1.0"
 dependencies = [
  "helm-core",
+ "serde_json",
  "tokio",
 ]
 
