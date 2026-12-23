@@ -86,6 +86,12 @@ async fn exercise(resume: bool) {
     };
     let mut p = crate::tests::prompt();
     p.provider = ProviderKind::OpenCode;
+    let dir = tempfile::tempdir().unwrap();
+    if resume {
+        let path = dir.path().join("fixture.png");
+        std::fs::write(&path, b"abc").unwrap();
+        p.images.push(path);
+    }
     p.effort = resume.then(|| "medium".into());
     p.session = resume.then(|| "s".into());
     p.model = resume.then(|| "fixture/new".into());
@@ -146,6 +152,11 @@ async fn exercise(resume: bool) {
         .unwrap();
     let (socket, body) = request(&server, "POST /api/session/s/prompt").await;
     assert_eq!(body["text"], "test");
+    if resume {
+        assert_eq!(body["files"][0]["uri"], "data:image/png;base64,YWJj");
+    } else {
+        assert!(body.get("files").is_none());
+    }
     reply(socket, "{}").await;
     for event in [
         json!({"type":"session.execution.succeeded","data":{"sessionID":"other"}}),

@@ -47,10 +47,35 @@ Your desktop needs to include the Nix profile's share directory in
    in the composer before restoring and reviewing the prompt. Helm never
    retries the prompt automatically.
 
-Codex uses App Server with workspace-write and on-request approvals. OpenCode
+Codex uses App Server with workspace-write and on-request approvals by default.
+Choose **Read only** to restrict writes with the Codex sandbox. OpenCode
 uses its 2.5 API and its configured permission policy. Helm supports one-time
 permission decisions. Interactive OpenCode forms are currently unsupported.
 See the [validation notes](docs/progress.md) for the live test results.
+
+## Compose a prompt
+
+Use the expand icon for longer drafts. Enter inserts a newline in the expanded
+editor, Ctrl+Enter submits, and Escape collapses it. The compact editor uses
+Enter to submit and Shift+Enter for a newline.
+
+- Type `@` for repository files and folders or `/` at the start of a draft for
+  commands. Use the arrows and Enter or Tab to select. Prompt templates such
+  as `/review` insert editable text. Review it before sending.
+- Press Up in an empty editor or use `/history` to search this thread’s prompts.
+  Clearing the history list leaves the original transcript intact.
+- Use **+** to add context from the Git panel or visible terminal. Check for
+  secrets before sending. Drag files onto the composer or paste an image.
+  File and folder references send paths. PNG, JPEG, WebP and GIF attachments
+  send image content to the provider, up to 16 MiB total. Clipboard images use
+  temporary files and must be pasted again after restart.
+- During a turn, Enter queues a follow-up for that thread. Drag to reorder or
+  use the up arrow. Editing moves a queued prompt into the empty composer and
+  pauses the queue. Queued prompts retain their model, effort and access mode.
+  Each runs after the previous turn succeeds. Stopping, failure or restart
+  pauses dispatch until you choose **Resume**. Resuming can incur charges.
+- Click the context ring or choose **+ → Context usage** for provider-reported
+  token and cost data when available.
 
 ## Work on multiple tasks
 

@@ -119,6 +119,7 @@ impl Workspace {
             Duplicate => {
                 let mut copy = t.fork(format!("{} (copy)", t.title), t.entries.len());
                 copy.draft.clone_from(&t.draft);
+                copy.attachments.clone_from(&t.attachments);
                 self.insert_thread(k.0, path, copy, w, cx);
             }
             NewWorkspace => self.new_space_dialog(keys.to_vec(), w, cx),

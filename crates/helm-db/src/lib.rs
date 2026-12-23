@@ -235,6 +235,14 @@ mod tests {
         t.model = "mock/test".into();
         t.effort = Some("high".into());
         t.session_id = Some("session-1".into());
+        t.attachments.push("/tmp/test.md".into());
+        t.queue.push(helm_core::navigation::QueuedPrompt {
+            text: "next".into(),
+            model: "fixture".into(),
+            effort: None,
+            read_only: true,
+            files: vec!["image.png".into()],
+        });
         t.activity = helm_core::navigation::Activity::Running;
         t.entries.push(Entry::User {
             detail: String::new(),
@@ -256,6 +264,9 @@ mod tests {
         assert!(restored.picker.remember);
         let thread = restored.spaces[restored.active].thread().unwrap();
         assert_eq!(thread.id, id);
+        assert_eq!(thread.attachments[0], std::path::Path::new("/tmp/test.md"));
+        assert_eq!(thread.queue[0].text, "next");
+        assert!(thread.queue[0].read_only);
         assert!(thread.pinned && thread.unread);
         assert_eq!(thread.draft, "draft 39\nλ");
         assert_eq!(thread.provider, ProviderKind::OpenCode);

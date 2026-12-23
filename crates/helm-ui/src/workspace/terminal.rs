@@ -82,6 +82,9 @@ fn dimensions(w: &Window) -> PtySize {
 }
 
 impl Terminal {
+    pub(super) fn visible_text(&self) -> String {
+        self.screen.screen().contents()
+    }
     fn new(path: PathBuf, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let size = dimensions(w);
         let (tx, input) = mpsc::channel(256);

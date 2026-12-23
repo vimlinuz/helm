@@ -60,6 +60,9 @@ pub(super) async fn models() -> Result<Vec<helm_core::provider::Model>> {
             }
             models.push(helm_core::provider::Model {
                 id: field(item, "model")?.into(),
+                vision: item["inputModalities"]
+                    .as_array()
+                    .map(|xs| xs.iter().any(|v| v == "image")),
                 name: item["displayName"].as_str().unwrap_or_default().into(),
                 details: item["description"].as_str().unwrap_or_default().into(),
                 default: item["isDefault"] == true,
@@ -137,8 +140,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
     }
     async fn start(&mut self, p: &Prompt, tx: &Events) -> Result<(String, String)> {
         self.initialize().await?;
-        let mut args =
-            json!({"cwd":p.directory,"sandbox":"workspace-write","approvalPolicy":"on-request"});
+        let mut args = json!({"cwd":p.directory,"sandbox":if p.read_only{"read-only"}else{"workspace-write"},"approvalPolicy":"on-request"});
         let method = if let Some(session) = &p.session {
             args["threadId"] = json!(session);
             "thread/resume"
@@ -148,7 +150,19 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
         let response = self.call(2, method, args).await?;
         let id = field(&response["thread"], "id")?.to_owned();
         connected(tx, id.clone()).await?;
-        let response=self.call(3,"turn/start",json!({"threadId":id,"input":[{"type":"text","text":p.text}],"model":p.model,"effort":p.effort})).await?;
+        let mut input = vec![json!({"type":"text","text":p.text})];
+        input.extend(
+            p.images
+                .iter()
+                .map(|path| json!({"type":"localImage","path":path})),
+        );
+        let response = self
+            .call(
+                3,
+                "turn/start",
+                json!({"threadId":id,"input":input,"model":p.model,"effort":p.effort}),
+            )
+            .await?;
         Ok((id, field(&response["turn"], "id")?.to_owned()))
     }
     async fn chat(
@@ -331,6 +345,8 @@ mod tests {
         let (stop, cancel) = oneshot::channel();
         let mut prompt = crate::tests::prompt();
         prompt.session = Some("s".into());
+        prompt.read_only = true;
+        prompt.images.push("/fixture.png".into());
         let task = tokio::spawn(async move { rpc.chat(prompt, &tx, cancel).await });
         assert_eq!(fake.read().await.unwrap()["method"], "initialize");
         fake.send(json!({"id":1,"result":{}})).await.unwrap();
@@ -338,6 +354,7 @@ mod tests {
         let resume = fake.read().await.unwrap();
         assert_eq!(resume["method"], "thread/resume");
         assert_eq!(resume["params"]["threadId"], "s");
+        assert_eq!(resume["params"]["sandbox"], "read-only");
         fake.send(json!({"id":2,"result":{"thread":{"id":"s"}}}))
             .await
             .unwrap();
@@ -345,9 +362,11 @@ mod tests {
             panic!()
         };
         ack.send(true).unwrap();
+        let turn = fake.read().await.unwrap();
+        assert_eq!(turn["params"]["input"][0]["text"], "test");
         assert_eq!(
-            fake.read().await.unwrap()["params"]["input"][0]["text"],
-            "test"
+            turn["params"]["input"][1],
+            json!({"type":"localImage","path":"/fixture.png"})
         );
         fake.send(json!({"id":3,"result":{"turn":{"id":"t"}}}))
             .await

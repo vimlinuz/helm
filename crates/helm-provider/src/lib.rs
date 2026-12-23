@@ -91,6 +91,8 @@ mod tests {
     use super::*;
     pub(super) fn prompt() -> Prompt {
         Prompt {
+            read_only: false,
+            images: vec![],
             provider: ProviderKind::Codex,
             directory: "/".into(),
             session: None,

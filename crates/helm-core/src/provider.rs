@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use tokio::sync::{mpsc, oneshot};
 
 pub struct Prompt {
+    pub read_only: bool,
+    pub images: Vec<PathBuf>,
     pub provider: ProviderKind,
     pub directory: PathBuf,
     pub session: Option<String>,
@@ -51,6 +53,7 @@ pub struct Model {
     pub disabled: bool,
     pub context: Option<u64>,
     pub free: bool,
+    pub vision: Option<bool>,
     pub details: String,
     pub id: String,
     pub efforts: Vec<String>,
