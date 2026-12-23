@@ -12,3 +12,4 @@ workspace = true
 helm-core.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
+tokio.workspace = true

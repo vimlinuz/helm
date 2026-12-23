@@ -10,3 +10,4 @@ workspace = true
 
 [dependencies]
 helm-core.workspace = true
+tokio.workspace = true

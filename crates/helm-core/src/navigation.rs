@@ -13,6 +13,8 @@ pub enum Activity {
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Thread {
     pub draft: String,
+    #[serde(default)]
+    pub session_id: Option<String>,
     pub provider: crate::ProviderKind,
     pub entries: Vec<crate::Entry>,
     pub title: String,
@@ -86,6 +88,7 @@ impl Workspace {
         p.active_thread = Some(p.threads.len());
         p.threads.push(Thread {
             draft: String::new(),
+            session_id: None,
             provider: crate::ProviderKind::Codex,
             entries: Vec::new(),
             title: if title.is_empty() {

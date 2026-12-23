@@ -9,6 +9,7 @@ pub enum ProviderKind {
 
 pub mod git;
 pub mod navigation;
+pub mod provider;
 
 /// Ordered transcript entries. Tool output is inert plain text.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -49,5 +50,6 @@ impl Default for Session {
 /// Queue a complete snapshot without waiting for disk I/O.
 pub trait SessionStore {
     fn save(&self, session: Session);
+    fn checkpoint(&self, session: Session) -> tokio::sync::oneshot::Receiver<bool>;
     fn failed(&self) -> bool;
 }

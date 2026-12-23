@@ -50,6 +50,7 @@ pub struct Workspace {
     git_panel: Option<Entity<review::Review>>,
     nav: Navigation,
     store: Box<dyn helm_core::SessionStore>,
+    agents: Box<dyn helm_core::provider::Provider>,
     transcripts: transcript::Transcripts,
 }
 
@@ -57,6 +58,7 @@ impl Workspace {
     pub fn new(
         session: helm_core::Session,
         store: Box<dyn helm_core::SessionStore>,
+        agents: Box<dyn helm_core::provider::Provider>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -70,6 +72,7 @@ impl Workspace {
             git_panel: None,
             nav: Navigation::new(session, window, cx),
             store,
+            agents,
             transcripts: Default::default(),
         }
     }

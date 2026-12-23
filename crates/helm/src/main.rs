@@ -12,6 +12,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .mode(0o700)
         .create(&data)?;
     let (session, store) = helm_db::Store::open(&data.join("session.sqlite3"))?;
-    helm_ui::run(session, Box::new(store));
+    helm_ui::run(
+        session,
+        Box::new(store),
+        Box::new(helm_provider::Agents::new()?),
+    );
     Ok(())
 }

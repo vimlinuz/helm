@@ -11,3 +11,4 @@ workspace = true
 [dependencies]
 helm-core.workspace = true
 gpui-kit.workspace = true
+tokio.workspace = true

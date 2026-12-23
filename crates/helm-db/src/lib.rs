@@ -15,8 +15,14 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+#[derive(Default)]
+struct Pending {
+    snapshot: Option<Session>,
+    receipts: Vec<tokio::sync::oneshot::Sender<bool>>,
+}
+
 pub struct Store {
-    pending: Arc<Mutex<Option<Session>>>,
+    pending: Arc<Mutex<Pending>>,
     wake: Option<SyncSender<()>>,
     worker: Option<JoinHandle<()>>,
     failed: Arc<AtomicBool>,
@@ -45,7 +51,7 @@ impl Store {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
             })
             .optional()?;
-        let (mut revision, session) = match row {
+        let (mut revision, mut session) = match row {
             Some((revision, data)) => (revision, serde_json::from_str::<Session>(&data)?),
             None => (0, Session::default()),
         };
@@ -59,7 +65,22 @@ impl Store {
         {
             return Err("Invalid selections in saved session".into());
         }
-        let pending = Arc::new(Mutex::new(None));
+        for thread in session
+            .spaces
+            .iter_mut()
+            .flat_map(|w| &mut w.projects)
+            .flat_map(|p| &mut p.threads)
+        {
+            use helm_core::navigation::Activity;
+            if matches!(thread.activity, Activity::Running | Activity::Waiting) {
+                thread.activity = Activity::Failed;
+                thread.entries.push(helm_core::Entry::Assistant {
+                    detail: "Interrupted".into(),
+                    markdown: "Helm closed before the result was saved. Check the project before retrying. No request was replayed.".into(),
+                });
+            }
+        }
+        let pending = Arc::new(Mutex::new(Pending::default()));
         let latest = pending.clone();
         let failed = Arc::new(AtomicBool::new(false));
         let error = failed.clone();
@@ -70,7 +91,9 @@ impl Store {
                 while rx.recv().is_ok() {
                     // Coalesce edits, but flush immediately when the window closes.
                     let _ = rx.recv_timeout(Duration::from_millis(90));
-                    let Some(snapshot) = latest.lock().unwrap().take() else {
+                    let Pending { snapshot, receipts } =
+                        std::mem::take(&mut *latest.lock().unwrap());
+                    let Some(snapshot) = snapshot else {
                         continue;
                     };
                     match write(&conn, revision, &snapshot) {
@@ -82,6 +105,9 @@ impl Store {
                             eprintln!("Unable to save Helm session: {e}");
                             error.store(true, Ordering::Release);
                         }
+                    }
+                    for receipt in receipts {
+                        let _ = receipt.send(!error.load(Ordering::Acquire));
                     }
                 }
             })?;
@@ -117,8 +143,17 @@ fn write(conn: &Connection, revision: i64, session: &Session) -> Result<()> {
 
 impl SessionStore for Store {
     fn save(&self, session: Session) {
-        *self.pending.lock().unwrap() = Some(session);
+        self.pending.lock().unwrap().snapshot = Some(session);
         let _ = self.wake.as_ref().unwrap().try_send(());
+    }
+    fn checkpoint(&self, session: Session) -> tokio::sync::oneshot::Receiver<bool> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut pending = self.pending.lock().unwrap();
+        pending.snapshot = Some(session);
+        pending.receipts.push(tx);
+        drop(pending);
+        let _ = self.wake.as_ref().unwrap().try_send(());
+        rx
     }
     fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
@@ -155,6 +190,8 @@ mod tests {
         ws.select(0, 0);
         let t = &mut ws.projects[0].threads[0];
         t.provider = ProviderKind::OpenCode;
+        t.session_id = Some("session-1".into());
+        t.activity = helm_core::navigation::Activity::Running;
         t.entries.push(Entry::User {
             detail: String::new(),
             text: "hello".into(),
@@ -163,14 +200,17 @@ mod tests {
             session.spaces[1].projects[0].threads[0].draft = format!("draft {i}\nλ");
             store.save(session.clone());
         }
+        assert!(store.checkpoint(session).blocking_recv()?);
         drop(store);
-        other.save(stale);
+        assert!(!other.checkpoint(stale).blocking_recv()?);
         drop(other);
         let (restored, store) = Store::open(&path)?;
         let thread = restored.spaces[restored.active].thread().unwrap();
         assert_eq!(thread.draft, "draft 39\nλ");
         assert_eq!(thread.provider, ProviderKind::OpenCode);
-        assert_eq!(thread.entries.len(), 1);
+        assert_eq!(thread.entries.len(), 2);
+        assert_eq!(thread.session_id.as_deref(), Some("session-1"));
+        assert_eq!(thread.activity, helm_core::navigation::Activity::Failed);
         drop(store);
         std::fs::remove_dir_all(dir)?;
         Ok(())
