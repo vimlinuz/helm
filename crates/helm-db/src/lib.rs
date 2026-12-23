@@ -190,6 +190,8 @@ mod tests {
         ws.select(0, 0);
         let t = &mut ws.projects[0].threads[0];
         t.provider = ProviderKind::OpenCode;
+        t.model = "mock/test".into();
+        t.effort = Some("high".into());
         t.session_id = Some("session-1".into());
         t.activity = helm_core::navigation::Activity::Running;
         t.entries.push(Entry::User {
@@ -209,6 +211,8 @@ mod tests {
         assert_eq!(thread.draft, "draft 39\nλ");
         assert_eq!(thread.provider, ProviderKind::OpenCode);
         assert_eq!(thread.entries.len(), 2);
+        assert_eq!(thread.model, "mock/test");
+        assert_eq!(thread.effort.as_deref(), Some("high"));
         assert_eq!(thread.session_id.as_deref(), Some("session-1"));
         assert_eq!(thread.activity, helm_core::navigation::Activity::Failed);
         drop(store);

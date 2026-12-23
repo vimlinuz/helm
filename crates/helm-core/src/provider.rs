@@ -8,7 +8,7 @@ pub struct Prompt {
     pub directory: PathBuf,
     pub session: Option<String>,
     pub model: Option<String>,
-    pub effort: String,
+    pub effort: Option<String>,
     pub text: String,
 }
 
@@ -38,7 +38,15 @@ pub trait Provider {
 
 #[derive(Debug)]
 pub struct Health {
+    pub models: Vec<Model>,
     pub version: Option<String>,
     pub status: &'static str,
     pub ready: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Model {
+    pub id: String,
+    pub efforts: Vec<String>,
+    pub default: bool,
 }

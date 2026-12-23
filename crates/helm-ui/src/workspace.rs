@@ -311,6 +311,7 @@ impl Workspace {
                 let rx = self.agents.health(kind);
                 cx.spawn(async move |this, cx| {
                     let health = rx.await.unwrap_or(helm_core::provider::Health {
+                        models: vec![],
                         version: None,
                         ready: false,
                         status: "Check interrupted",
