@@ -151,6 +151,7 @@ impl Workspace {
                         .child(self.breadcrumb()),
                 )
                 .child(div().flex_1())
+                .child(self.agents_button(cx))
                 .child(
                     Button::new("terminal")
                         .compact()

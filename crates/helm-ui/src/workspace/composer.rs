@@ -229,13 +229,24 @@ impl Workspace {
         self.append_entries(key, result, cx);
     }
 
+    pub(super) fn stop_agent(&mut self, key: ThreadKey, cx: &mut Context<Self>) {
+        if let Some(view) = self.transcripts.get_mut(&key)
+            && let Some(stop) = view.composer.stop.take()
+        {
+            let _ = stop.send(());
+            cx.notify();
+        }
+    }
+
     fn send(&mut self, key: ThreadKey, w: &mut Window, cx: &mut Context<Self>) {
         if self.nav.selected_thread().map(|(k, _)| k) != Some(key) {
             return;
         }
         let draft = &self.transcripts[&key].composer.draft;
         let text = draft.input.read(cx).value();
-        if !can_send(self.activity(key), &text) {
+        if !can_send(self.activity(key), &text)
+            || (self.transcripts[&key].example.is_none() && self.project_busy(key))
+        {
             return;
         }
         let model = draft.model.read(cx).value();
@@ -634,23 +645,18 @@ impl Workspace {
                     )
                 },
             );
+        let busy = view.example.is_none() && self.project_busy(key);
         let action = if running || (waiting && view.example.is_none()) {
             Button::new("stop")
                 .label("Stop")
                 .disabled(view.composer.stop.is_none())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(stop) = this.transcripts.get_mut(&key).unwrap().composer.stop.take()
-                    {
-                        let _ = stop.send(());
-                    }
-                    cx.notify();
-                }))
+                .on_click(cx.listener(move |this, _, _, cx| this.stop_agent(key, cx)))
         } else {
             Button::new("send")
                 .primary()
                 .label("Send")
                 .icon(IconName::ArrowUp)
-                .disabled(!can_send(activity, &draft.input.read(cx).value()))
+                .disabled(busy || !can_send(activity, &draft.input.read(cx).value()))
                 .tooltip(if waiting {
                     "Decide above before sending"
                 } else {
@@ -664,6 +670,7 @@ impl Workspace {
             .pb(px(16.))
             .pt(px(8.))
             .gap(px(12.))
+            .when(busy, |row|row.child(div().text_color(c.warning).child("An agent is using this folder. Open Agents or choose another worktree.")))
             .when(activity==Activity::Failed,|row|{
                 let has_session=thread.session_id.is_some();
                 let can_restore=thread.draft.is_empty() && !thread.entries.is_empty();

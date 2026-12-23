@@ -10,7 +10,7 @@ verified step into main and push before the next step. Use isolated test data.
 - [x] Session recovery
 - [x] Integrated terminal
 - [x] Git worktree management
-- [ ] Parallel agents
+- [x] Parallel agents
 - [ ] Settings, themes and keyboard shortcuts
 - [ ] Linux packaging and distribution
 
