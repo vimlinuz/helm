@@ -6,12 +6,13 @@ Keep the application small and native. The Nix shell targets x86_64 Linux.
 
 ## Current state
 
-The binary opens a native GPUI Kit workspace with a title bar, resizable project,
-conversation and changes panes, and a status bar. Ctrl+B toggles projects and
-Ctrl+Shift+B toggles changes. Ctrl+Q closes the window. The panes show empty
-states. Core defines `ProviderKind` and the provider crate maps it to executable
-names. Project loading, chat, Git diffs, provider protocols and persistence are
-planned. Update this section as features land.
+The native GPUI Kit shell supports multiple in-memory workspaces. Use the title
+bar to create or switch workspaces, Ctrl+O to add a directory, Ctrl+N to name
+a thread and Ctrl+Shift+F to search. Enter selects the first match. Ctrl+B
+toggles projects, Ctrl+Shift+B toggles changes, Ctrl+, opens settings and Ctrl+Q
+quits. Closing Helm discards navigation state. The core navigation model uses
+append-only indices until persistence provides durable IDs. Chat, Git review,
+provider sessions and SQLite are planned.
 
 The first milestone is one complete conversation. Open a project, create a
 thread, send a prompt, stream a reply, then reopen the saved thread after restart.

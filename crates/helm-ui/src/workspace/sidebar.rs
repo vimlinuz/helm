@@ -1,0 +1,587 @@
+use super::*;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use helm_core::navigation::{Activity, Workspace as Model};
+use std::{collections::HashSet, path::PathBuf};
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Panel {
+    Project,
+    Thread(usize),
+    Workspaces,
+    Settings,
+}
+
+pub(super) struct Navigation {
+    spaces: Vec<Model>,
+    active: usize,
+    collapsed: HashSet<(usize, usize)>,
+    search: Entity<InputState>,
+    field: Entity<InputState>,
+    panel: Option<Panel>,
+    error: Option<String>,
+    show_times: bool,
+    request: usize,
+    scroll: ScrollHandle,
+}
+
+impl Navigation {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        // Refresh relative timestamps even when there is no input or agent traffic.
+        cx.spawn(async |view, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(60))
+                    .await;
+                if view
+                    .update(cx, |this, cx| {
+                        if this.sidebar && this.nav.show_times {
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search threads…"));
+        let field = cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe_in(&search, window, |this, _, event, w, cx| match event {
+            InputEvent::Change => {
+                this.nav.scroll.set_offset(Point::default());
+                cx.notify()
+            }
+            InputEvent::PressEnter { .. } => {
+                if let Some((p, t)) = this
+                    .nav
+                    .matches(cx)
+                    .iter()
+                    .find_map(|(p, ts)| ts.first().map(|t| (*p, *t)))
+                {
+                    this.select_thread(p, t, w, cx);
+                }
+            }
+            _ => {}
+        })
+        .detach();
+        cx.subscribe_in(&field, window, |this, _, event, w, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.submit(w, cx)
+            }
+        })
+        .detach();
+        Self {
+            spaces: vec![Model::new("Local".into())],
+            active: 0,
+            collapsed: HashSet::new(),
+            search,
+            field,
+            panel: None,
+            error: None,
+            show_times: true,
+            request: 0,
+            scroll: ScrollHandle::new(),
+        }
+    }
+    pub(super) fn current(&self) -> &Model {
+        &self.spaces[self.active]
+    }
+    fn current_mut(&mut self) -> &mut Model {
+        &mut self.spaces[self.active]
+    }
+    fn matches(&self, cx: &App) -> Vec<(usize, Vec<usize>)> {
+        self.current().matches(&self.search.read(cx).value())
+    }
+}
+
+impl Workspace {
+    pub(super) fn breadcrumb(&self) -> String {
+        let current = self.nav.current();
+        let Some(project) = current.project() else {
+            return "Helm".into();
+        };
+        match current.thread() {
+            Some(t) => format!("{} / {}", project.name(), t.title),
+            None => project.name(),
+        }
+    }
+
+    pub(super) fn show(&mut self, panel: Panel, w: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar = true;
+        self.nav.request += 1;
+        self.nav.panel = Some(panel);
+        self.nav.scroll.set_offset(Point::default());
+        self.nav.error = None;
+        if panel != Panel::Settings {
+            self.nav.field.update(cx, |input, cx| {
+                input.set_value("", w, cx);
+                input.focus(w, cx)
+            });
+        } else {
+            w.focus(&self.focus, cx);
+        }
+        cx.notify();
+    }
+    pub(super) fn new_thread(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let panel = self
+            .nav
+            .current()
+            .active_project
+            .map_or(Panel::Project, Panel::Thread);
+        self.show(panel, w, cx)
+    }
+    pub(super) fn search_threads(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar = true;
+        self.nav.panel = None;
+        self.nav.search.update(cx, |input, cx| input.focus(w, cx));
+        cx.notify();
+    }
+    pub(super) fn cancel(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.nav.request += 1;
+        self.nav.panel = None;
+        self.nav.error = None;
+        self.nav
+            .search
+            .update(cx, |input, cx| input.set_value("", w, cx));
+        w.focus(&self.focus, cx);
+        cx.notify();
+    }
+    fn select_thread(&mut self, p: usize, t: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.nav.current_mut().select(p, t);
+        self.nav.collapsed.remove(&(self.nav.active, p));
+        self.cancel(w, cx);
+    }
+    fn submit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let value = self.nav.field.read(cx).value();
+        let name = value.trim();
+        match self.nav.panel {
+            Some(Panel::Project) => {
+                if name.is_empty() {
+                    self.browse(w, cx);
+                    return;
+                }
+                self.open_directory(PathBuf::from(name), w, cx);
+                return;
+            }
+            Some(Panel::Thread(p)) => {
+                self.nav.current_mut().create_thread(p, name);
+                self.nav.collapsed.remove(&(self.nav.active, p));
+            }
+            Some(Panel::Workspaces) => {
+                if name.is_empty()
+                    || name.chars().count() > 32
+                    || self
+                        .nav
+                        .spaces
+                        .iter()
+                        .any(|ws| ws.name.eq_ignore_ascii_case(name))
+                {
+                    self.nav.error = Some("Enter a unique name (1–32 characters).".into());
+                    cx.notify();
+                    return;
+                }
+                self.nav.active = self.nav.spaces.len();
+                self.nav.spaces.push(Model::new(name.into()));
+            }
+            _ => return,
+        }
+        self.cancel(w, cx);
+    }
+
+    fn browse(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Open project".into()),
+        });
+        self.nav.request += 1;
+        let id = self.nav.request;
+        cx.spawn_in(w, async move |this, cx| {
+            let result = paths.await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                if this.nav.request != id || this.nav.panel != Some(Panel::Project) {
+                    return;
+                }
+                match result {
+                    Ok(Ok(Some(mut paths))) => {
+                        if let Some(path) = paths.pop() {
+                            this.open_directory(path, w, cx)
+                        }
+                    }
+                    Ok(Ok(None)) => {}
+                    _ => {
+                        this.nav.error =
+                            Some("Folder picker unavailable. Enter a path instead.".into());
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn open_directory(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        self.nav.request += 1;
+        let id = self.nav.request;
+        let task = cx.background_executor().spawn(async move {
+            let path = match (path.strip_prefix("~"), std::env::home_dir()) {
+                (Ok(rest), Some(home)) => home.join(rest),
+                _ => path,
+            };
+            path.canonicalize().and_then(|p| {
+                if p.is_dir() {
+                    Ok(p)
+                } else {
+                    Err(std::io::ErrorKind::NotADirectory.into())
+                }
+            })
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                if this.nav.request != id || this.nav.panel != Some(Panel::Project) {
+                    return;
+                }
+                match result {
+                    Ok(path) => {
+                        let p = this.nav.current_mut().open_project(path);
+                        this.nav.collapsed.remove(&(this.nav.active, p));
+                        this.cancel(w, cx);
+                    }
+                    Err(e) => {
+                        this.nav.error = Some(format!("Cannot open folder: {e}"));
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+    fn panel(&self, panel: Panel, cx: &Context<Self>) -> impl IntoElement {
+        let title = match panel {
+            Panel::Project => "Add project".into(),
+            Panel::Thread(i) => format!("New thread · {}", self.nav.current().projects[i].name()),
+            Panel::Workspaces => "Workspaces".into(),
+            Panel::Settings => "Settings".into(),
+        };
+        let mut content = v_flex()
+            .gap(px(8.))
+            .p(px(8.))
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(div().flex_1().truncate().child(title))
+                    .child(
+                        Button::new("dismiss")
+                            .ghost()
+                            .compact()
+                            .icon(IconName::Close)
+                            .tooltip("Close (Esc)")
+                            .on_click(cx.listener(|s, _, w, cx| s.cancel(w, cx))),
+                    ),
+            );
+        if panel == Panel::Settings {
+            return content
+                .child(
+                    Button::new("times")
+                        .compact()
+                        .label(if self.nav.show_times {
+                            "Hide timestamps"
+                        } else {
+                            "Show timestamps"
+                        })
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.nav.show_times = !s.nav.show_times;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("Workspace data lasts until you quit Helm."),
+                );
+        }
+        if panel == Panel::Workspaces {
+            for (i, space) in self.nav.spaces.iter().enumerate() {
+                content = content.child(
+                    Button::new(("space", i))
+                        .ghost()
+                        .compact()
+                        .label(space.name.clone())
+                        .when(i == self.nav.active, |b| b.icon(IconName::Check))
+                        .on_click(cx.listener(move |s, _, w, cx| {
+                            s.nav.active = i;
+                            s.cancel(w, cx);
+                        })),
+                );
+            }
+        }
+        let (hint, action) = match panel {
+            Panel::Project => ("Folder path", "Open"),
+            Panel::Thread(_) => ("Thread title (optional)", "Create"),
+            _ => ("New workspace name", "Create"),
+        };
+        content
+            .child(div().text_color(cx.theme().muted_foreground).child(hint))
+            .child(Input::new(&self.nav.field))
+            .when_some(self.nav.error.clone(), |d, error| {
+                d.child(div().text_color(cx.theme().danger).child(error))
+            })
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .when(panel == Panel::Project, |d| {
+                        d.child(
+                            Button::new("browse")
+                                .compact()
+                                .label("Browse…")
+                                .on_click(cx.listener(|s, _, w, cx| s.browse(w, cx))),
+                        )
+                    })
+                    .child(
+                        Button::new("submit")
+                            .primary()
+                            .compact()
+                            .label(action)
+                            .on_click(cx.listener(|s, _, w, cx| s.submit(w, cx))),
+                    ),
+            )
+    }
+
+    fn project_rows(&self, cx: &Context<Self>) -> impl IntoElement {
+        let nav = &self.nav;
+        let model = nav.current();
+        let filtering = !nav.search.read(cx).value().trim().is_empty();
+        let matches = nav.matches(cx);
+        let c = &cx.theme().colors;
+        let mut rows = v_flex().gap(px(3.)).p(px(8.));
+        if matches.is_empty() {
+            rows = rows.child(
+                div()
+                    .p(px(6.))
+                    .text_color(c.muted_foreground)
+                    .child(if filtering {
+                        "No matching threads"
+                    } else {
+                        "Add a project to start a thread."
+                    }),
+            );
+        }
+        for (p, hits) in matches {
+            let project = &model.projects[p];
+            let expanded = filtering || !nav.collapsed.contains(&(nav.active, p));
+            let active = model.active_project == Some(p);
+            let duplicate = model
+                .projects
+                .iter()
+                .filter(|other| other.path.file_name() == project.path.file_name())
+                .count()
+                > 1;
+            let name = if duplicate {
+                project.path.display().to_string()
+            } else {
+                project.name()
+            };
+            rows = rows.child(
+                h_flex()
+                    .h(px(32.))
+                    .gap(px(4.))
+                    .child(
+                        h_flex()
+                            .id(("project", p))
+                            .h_full()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(6.))
+                            .cursor_pointer()
+                            .rounded(px(4.))
+                            .hover(|s| s.bg(c.accent))
+                            .child(
+                                Icon::new(if expanded {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .size(px(13.)),
+                            )
+                            .child(
+                                Icon::new(if expanded {
+                                    IconName::FolderOpen
+                                } else {
+                                    IconName::Folder
+                                })
+                                .size(px(15.)),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .when(active, |d| d.text_color(c.primary))
+                                    .child(name),
+                            )
+                            .on_click(cx.listener(move |s, _, w, cx| {
+                                s.nav.current_mut().active_project = Some(p);
+                                let key = (s.nav.active, p);
+                                if !s.nav.collapsed.remove(&key) && active && !filtering {
+                                    s.nav.collapsed.insert(key);
+                                }
+                                w.focus(&s.focus, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new(("new", p))
+                            .compact()
+                            .ghost()
+                            .icon(IconName::Plus)
+                            .tooltip("New thread in this project")
+                            .on_click(
+                                cx.listener(move |s, _, w, cx| s.show(Panel::Thread(p), w, cx)),
+                            ),
+                    ),
+            );
+            if !expanded {
+                continue;
+            }
+            for t in hits {
+                let thread = &project.threads[t];
+                let selected = active && project.active_thread == Some(t);
+                let (mark, color) = match thread.activity {
+                    Activity::Idle => ("○", c.muted_foreground),
+                    Activity::Running => ("◌", c.primary),
+                    Activity::Waiting => ("◆", c.warning),
+                    Activity::Completed => ("●", c.success),
+                    Activity::Failed => ("!", c.danger),
+                };
+                rows = rows.child(
+                    h_flex()
+                        .id(SharedString::from(format!("thread-{p}-{t}")))
+                        .h(px(32.))
+                        .ml(px(6.))
+                        .px(px(7.))
+                        .gap(px(6.))
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(c.accent))
+                        .when(selected, |d| {
+                            d.bg(c.muted).border_1().border_color(c.border)
+                        })
+                        .child(div().text_color(color).child(mark))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .truncate()
+                                .when(!selected, |d| d.text_color(c.muted_foreground))
+                                .child(thread.title.clone()),
+                        )
+                        .when(nav.show_times, |d| {
+                            d.child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(c.muted_foreground)
+                                    .child(age(thread.updated.elapsed().as_secs())),
+                            )
+                        })
+                        .on_click(cx.listener(move |s, _, w, cx| s.select_thread(p, t, w, cx))),
+                );
+            }
+        }
+        rows
+    }
+
+    pub(super) fn sidebar_view(&self, cx: &Context<Self>) -> impl IntoElement {
+        let c = &cx.theme().colors;
+        v_flex()
+            .size_full()
+            .bg(c.sidebar)
+            .child(
+                v_flex()
+                    .p(px(8.))
+                    .gap(px(8.))
+                    .border_b_1()
+                    .border_color(c.border)
+                    .child(
+                        Button::new("new-thread")
+                            .accessibility_label("New thread")
+                            .child(sidebar_label(IconName::Plus, "New thread", "Ctrl+N", cx))
+                            .compact()
+                            .tooltip("New thread (Ctrl+N)")
+                            .on_click(cx.listener(|s, _, w, cx| s.new_thread(w, cx))),
+                    )
+                    .child(
+                        Input::new(&self.nav.search)
+                            .prefix(IconName::Search)
+                            .cleanable(true),
+                    ),
+            )
+            .child(
+                div()
+                    .id("navigation")
+                    .track_scroll(&self.nav.scroll)
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .when_some(self.nav.panel, |d, panel| d.child(self.panel(panel, cx)))
+                    .child(self.project_rows(cx)),
+            )
+            .child(
+                v_flex()
+                    .p(px(8.))
+                    .gap(px(4.))
+                    .border_t_1()
+                    .border_color(c.border)
+                    .child(
+                        Button::new("add-project")
+                            .ghost()
+                            .compact()
+                            .accessibility_label("Add project")
+                            .child(sidebar_label(IconName::Folder, "Add project", "", cx))
+                            .tooltip("Open folder (Ctrl+O)")
+                            .on_click(cx.listener(|s, _, w, cx| s.show(Panel::Project, w, cx))),
+                    )
+                    .child(
+                        Button::new("settings")
+                            .ghost()
+                            .compact()
+                            .accessibility_label("Settings")
+                            .child(sidebar_label(IconName::Settings, "Settings", "Ctrl+,", cx))
+                            .tooltip("Settings (Ctrl+,)")
+                            .on_click(cx.listener(|s, _, w, cx| s.show(Panel::Settings, w, cx))),
+                    ),
+            )
+    }
+}
+
+fn age(seconds: u64) -> String {
+    match seconds {
+        0..60 => "now".into(),
+        60..3600 => format!("{}m", seconds / 60),
+        3600..86400 => format!("{}h", seconds / 3600),
+        _ => format!("{}d", seconds / 86400),
+    }
+}
+
+fn sidebar_label(
+    icon: IconName,
+    label: &'static str,
+    key: &'static str,
+    cx: &App,
+) -> impl IntoElement {
+    h_flex()
+        .w_full()
+        .gap(px(6.))
+        .child(Icon::new(icon).size(px(15.)))
+        .child(div().flex_1().min_w_0().truncate().child(label))
+        .child(
+            div()
+                .font_family(theme::CODE)
+                .text_size(px(11.))
+                .text_color(cx.theme().muted_foreground)
+                .child(key),
+        )
+}

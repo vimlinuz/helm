@@ -6,3 +6,5 @@ pub enum ProviderKind {
     Codex,
     OpenCode,
 }
+
+pub mod navigation;
