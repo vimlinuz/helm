@@ -121,6 +121,9 @@ fn catalog_model(m: &Value) -> Option<helm_core::provider::Model> {
         disabled: m["enabled"] == false,
         context: m["limit"]["context"].as_u64(),
         free,
+        vision: m["capabilities"]["input"]
+            .as_array()
+            .map(|xs| xs.iter().any(|v| v == "image")),
         details: details.join(" · "),
         efforts: m["variants"]
             .as_array()
@@ -130,6 +133,40 @@ fn catalog_model(m: &Value) -> Option<helm_core::provider::Model> {
             .collect(),
         default: false,
     })
+}
+
+fn image_parts(paths: Vec<std::path::PathBuf>) -> Result<Value> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use std::io::Read;
+    let mut files = Vec::new();
+    let mut remaining = 16 * 1024 * 1024;
+    for path in paths {
+        let ext = path
+            .extension()
+            .and_then(|v| v.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let mime = match ext.as_str() {
+            "png" => "png",
+            "jpg" | "jpeg" => "jpeg",
+            "webp" => "webp",
+            "gif" => "gif",
+            _ => return Err("Unsupported image format".into()),
+        };
+        let mut bytes = vec![];
+        let file = std::fs::File::open(&path).map_err(|_| "Cannot open image")?;
+        if !file.metadata().is_ok_and(|m| m.is_file()) {
+            return Err("Expected an image file".into());
+        }
+        file.take(remaining + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "Cannot read image")?;
+        remaining = remaining
+            .checked_sub(bytes.len() as u64)
+            .ok_or("Images exceed 16 MiB")?;
+        files.push(json!({"uri":format!("data:image/{mime};base64,{}",STANDARD.encode(bytes)),"name":path.file_name().unwrap_or_default().to_string_lossy()}));
+    }
+    Ok(Value::Array(files))
 }
 
 fn identifier(value: &str) -> Result<&str> {
@@ -283,7 +320,19 @@ impl Api {
         Ok(identifier(field(&info["data"], "id")?)?.into())
     }
 
-    async fn chat(&self, p: Prompt, tx: &Events, mut cancel: oneshot::Receiver<()>) -> Result<()> {
+    async fn chat(
+        &self,
+        mut p: Prompt,
+        tx: &Events,
+        mut cancel: oneshot::Receiver<()>,
+    ) -> Result<()> {
+        let mut body = json!({"text":p.text});
+        if !p.images.is_empty() {
+            let paths = std::mem::take(&mut p.images);
+            body["files"] = tokio::task::spawn_blocking(move || image_parts(paths))
+                .await
+                .map_err(|_| "Image processing failed")??;
+        }
         let selected = tokio::select! {
             biased;
             _=&mut cancel=>return Err("Stopped before sending.".into()),
@@ -299,7 +348,7 @@ impl Api {
         let result = tokio::select! {
             biased;
             _=cancel=>Err("OpenCode turn stopped.".to_owned()),
-            result=self.stream(&id,p.text,tx,&mut active,&selected)=>result,
+            result=self.stream(&id,body,tx,&mut active,&selected)=>result,
         };
         if active && let Err(error) = &result {
             let path = format!("/session/{id}/interrupt");
@@ -314,7 +363,7 @@ impl Api {
     async fn stream(
         &self,
         id: &str,
-        text: String,
+        body: Value,
         tx: &Events,
         active: &mut bool,
         selected: &Value,
@@ -334,8 +383,7 @@ impl Api {
             return Err("Expected an OpenCode 2.5 event stream.".into());
         }
         *active = true;
-        self.post(&format!("/session/{id}/prompt"), json!({"text":text}))
-            .await?;
+        self.post(&format!("/session/{id}/prompt"), body).await?;
         let mut sse = Sse::default();
         let mut tools = HashMap::new();
         let mut streamed = std::collections::HashSet::new();

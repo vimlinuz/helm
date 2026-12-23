@@ -1,13 +1,20 @@
+mod context;
+use context::ContextAction;
+mod editor;
+mod queue;
 use super::*;
+use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::{
     Disableable, Sizable,
-    input::{InputEvent, Textarea, TextareaState},
+    input::{InputEvent, InputState, Textarea, TextareaState},
     menu::{DropdownMenu, PopupMenuItem},
     progress::ProgressCircle,
 };
+use helm_core::navigation::QueuedPrompt;
 use helm_core::provider::{Event, Prompt, Turn};
 use helm_core::{Entry, ProviderKind, navigation::Activity};
 use sidebar::ThreadKey;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 use tokio::sync::oneshot;
 
@@ -16,7 +23,17 @@ const COMMAND: &str = "cargo test -p helm-db recovery";
 pub(super) struct Draft {
     pub(super) input: Entity<TextareaState>,
 
-    picker_error: bool,
+    pub(super) expanded: bool,
+    overlay: Option<editor::Overlay>,
+    history: Entity<InputState>,
+    cursor: usize,
+    error: Option<String>,
+    preview: Option<PathBuf>,
+    zoom: usize,
+
+    editing: Option<usize>,
+    collapsed: bool,
+    dismissed: bool,
 }
 
 impl Draft {
@@ -29,7 +46,7 @@ impl Draft {
     ) -> Self {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .auto_grow(2, 4)
+                .auto_grow(2, 10)
                 .default_value(initial)
                 .submit_on_enter(true)
                 .placeholder("Ask Helm to build, fix, or explain…")
@@ -39,27 +56,60 @@ impl Draft {
             window,
             move |this, source, event, w, cx| match event {
                 InputEvent::Change => {
-                    if this.transcripts[&key].composer.saved.is_none()
-                        && this.transcripts[&key].composer.draft.input == *source
-                    {
+                    if this.transcripts.get(&key).is_some_and(|view| {
+                        view.composer.saved.is_none() && view.composer.draft.input == *source
+                    }) {
                         this.nav.thread_mut(key).draft = source.read(cx).value().to_string();
+                        let draft = &mut this.transcripts.get_mut(&key).unwrap().composer.draft;
+                        draft.dismissed = false;
+                        draft.cursor = 0;
+                        draft.error = None;
                         this.save_session();
                     }
                     cx.notify();
                 }
-                InputEvent::PressEnter { shift: false, .. }
-                    if this.transcripts[&key].composer.draft.input == *source =>
+                InputEvent::PressEnter {
+                    shift: false,
+                    secondary,
+                } if this.transcripts.get(&key).is_some_and(|view| {
+                    view.composer.draft.input == *source
+                        && (!view.composer.draft.expanded || *secondary)
+                }) =>
                 {
-                    this.send(key, w, cx)
+                    if this.apply_suggestion(key, w, cx) {
+                        return;
+                    }
+                    this.submit_prompt(key, w, cx);
                 }
                 _ => {}
             },
         )
         .detach();
+        let history =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search prompt history…"));
+        cx.subscribe(&history, move |this, _, event, cx| {
+            if matches!(event, InputEvent::Change)
+                && let Some(v) = this.transcripts.get_mut(&key)
+            {
+                v.composer.draft.cursor = 0;
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             input,
+            history,
 
-            picker_error: false,
+            expanded: false,
+            overlay: None,
+            cursor: 0,
+            error: None,
+            preview: None,
+            zoom: 1,
+
+            editing: None,
+            collapsed: false,
+            dismissed: false,
         }
     }
 }
@@ -67,6 +117,9 @@ impl Draft {
 pub(super) struct Composer {
     pub(super) draft: Draft,
     saved: Option<Draft>,
+    paused: bool,
+    checking: bool,
+    pasted: Vec<tempfile::TempPath>,
     waiting: bool,
     connected: bool,
     reply: Option<Task<()>>,
@@ -85,6 +138,9 @@ impl Composer {
         Self {
             draft: Draft::new(key, initial, w, cx),
             saved: None,
+            paused: true,
+            checking: false,
+            pasted: vec![],
             waiting: false,
             connected: false,
             reply: None,
@@ -174,9 +230,6 @@ impl Workspace {
             thread.entries.extend(entries);
             thread.updated = SystemTime::now();
             thread.activity = Activity::Running;
-            if count > 0 && matches!(thread.entries.last(), Some(Entry::User { .. })) {
-                thread.draft.clear();
-            }
         }
         view.scroller.update(cx, |s, cx| {
             s.append(count, cx);
@@ -213,6 +266,7 @@ impl Workspace {
         if let Some(view) = self.transcripts.get_mut(&key)
             && let Some(stop) = view.composer.stop.take()
         {
+            view.composer.paused = true;
             let _ = stop.send(());
             cx.notify();
         }
@@ -257,55 +311,142 @@ impl Workspace {
             cx.notify();
         }
     }
-    fn send(&mut self, key: ThreadKey, w: &mut Window, cx: &mut Context<Self>) {
+    fn submit_prompt(&mut self, key: ThreadKey, w: &mut Window, cx: &mut Context<Self>) {
         if self.nav.selected_thread().map(|(k, _)| k) != Some(key) {
             return;
         }
-        let draft = &self.transcripts[&key].composer.draft;
-        let text = draft.input.read(cx).value();
-        if !can_send(self.activity(key), &text)
-            || (self.transcripts[&key].example.is_none() && self.project_busy(key))
-        {
+        let state = &self.transcripts[&key].composer;
+        let draft = &state.draft;
+        if state.checking {
             return;
         }
-        let model = &self.nav.thread_at(key).model;
-        let thread = self.nav.thread_at(key);
-        let prompt = Prompt {
-            directory: self.nav.current().project().unwrap().path.clone(),
-            session: thread.session_id.clone(),
-            provider: thread.provider,
-            text: text.to_string(),
-            model: (!model.trim().is_empty()).then(|| model.trim().to_owned()),
-            effort: thread.effort.clone(),
-        };
-        let model = prompt.model.as_deref().unwrap_or("Provider default");
-        let mut settings = model.to_string();
-        if let Some(effort) = &prompt.effort {
-            settings.push_str(&format!(" · {effort}"));
+        let text = draft.input.read(cx).value().to_string();
+        if text.trim().is_empty() {
+            return;
         }
-        draft.input.update(cx, |input, cx| {
-            input.set_value("", w, cx);
-            input.focus(w, cx);
-        });
-        self.append_entries(
-            key,
-            vec![Entry::User {
-                detail: settings,
-                text: text.to_string(),
-            }],
-            cx,
-        );
-        if self.transcripts[&key].example.is_some() {
+        let example = self.transcripts[&key].example.is_some();
+        if example {
+            if !can_send(self.activity(key), &text) {
+                return;
+            }
+            self.clear_input(key, w, cx);
             self.append_entries(
                 key,
-                vec![Entry::Assistant {
-                    detail: "Example".into(),
-                    markdown: "This preview stays local. Close it to send a real prompt.".into(),
-                }],
+                vec![
+                    Entry::User {
+                        detail: "Example".into(),
+                        text,
+                    },
+                    Entry::Assistant {
+                        detail: "Example".into(),
+                        markdown: "This preview stays local. Close it to send a real prompt."
+                            .into(),
+                    },
+                ],
                 cx,
             );
             return;
         }
+        if self.project_busy(key) {
+            return;
+        }
+        let t = self.nav.thread_at(key);
+        let item = QueuedPrompt {
+            text,
+            files: t.attachments.clone(),
+            model: t.model.clone(),
+            effort: t.effort.clone(),
+            read_only: t.read_only,
+        };
+        self.prepare_prompt(key, item, false, w, cx);
+    }
+
+    fn submit_checked(
+        &mut self,
+        key: ThreadKey,
+        item: QueuedPrompt,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let t = self.nav.thread_at(key);
+        let draft = &self.transcripts[&key].composer.draft;
+        let editing = draft.editing;
+        let queue =
+            editing.is_some() || !t.queue.is_empty() || !can_send(self.activity(key), &item.text);
+        self.clear_input(key, w, cx);
+        let t = self.nav.thread_mut(key);
+        t.draft.clear();
+        t.attachments.clear();
+        if queue {
+            let state = &mut self.transcripts.get_mut(&key).unwrap().composer;
+            if let Some(i) = editing {
+                t.queue.insert(i.min(t.queue.len()), item);
+            } else {
+                if t.queue.is_empty() {
+                    state.paused = false;
+                }
+                t.queue.push(item);
+            }
+            self.save_session();
+            self.advance_queue(key, w, cx);
+            cx.notify();
+        } else {
+            self.dispatch_prompt(key, item, w, cx)
+        }
+    }
+    fn dispatch_prompt(
+        &mut self,
+        key: ThreadKey,
+        item: QueuedPrompt,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let t = self.nav.thread_at(key);
+        let directory = self.nav.directory(key);
+        let mut text = item.text;
+        let mut images = Vec::new();
+        for path in item.files {
+            let label = path.strip_prefix(&directory).unwrap_or(&path).display();
+            if context::is_image(&path) {
+                text.push_str(&format!(
+                    "\n[Image: {}]",
+                    path.file_name().unwrap_or_default().to_string_lossy()
+                ));
+                images.push(path);
+            } else {
+                let name = label.to_string();
+                text.push_str(&format!(
+                    "\n[Path: {}]",
+                    if name.is_empty() { "." } else { &name }
+                ));
+            }
+        }
+        let mut settings = if item.model.is_empty() {
+            "Provider default".into()
+        } else {
+            item.model.clone()
+        };
+        if let Some(effort) = &item.effort {
+            settings.push_str(&format!(" · {effort}"));
+        }
+        let prompt = Prompt {
+            directory,
+            session: t.session_id.clone(),
+            provider: t.provider,
+            text: text.clone(),
+            model: (!item.model.is_empty()).then_some(item.model),
+            effort: item.effort,
+            images,
+            read_only: t.provider == ProviderKind::Codex && item.read_only,
+        };
+        self.append_entries(
+            key,
+            vec![Entry::User {
+                detail: settings,
+                text,
+            }],
+            cx,
+        );
         let saved = self.store.checkpoint(self.snapshot());
         let Turn { mut events, stop } = self.agents.start(prompt, saved);
         let reply = cx.spawn_in(w, async move |this, cx| {
@@ -433,57 +574,15 @@ impl Workspace {
             self.save_session();
         }
 
-        cx.notify();
-
-        done
-    }
-
-    fn pick_files(
-        &mut self,
-        key: ThreadKey,
-        mention: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(if mention {
-                "Mention files".into()
+        if done {
+            if self.nav.thread_at(key).activity == Activity::Completed {
+                self.advance_queue(key, w, cx);
             } else {
-                "Attach file references".into()
-            }),
-        });
-        let root = self.nav.current().project().unwrap().path.clone();
-        let input = self.transcripts[&key].composer.draft.input.clone();
-        cx.spawn_in(w, async move |this, cx| {
-            let paths = paths.await;
-            let _ = this.update_in(cx, |this, w, cx| {
-                let draft = &mut this.transcripts.get_mut(&key).unwrap().composer.draft;
-                if draft.input != input {
-                    return;
-                }
-                draft.picker_error = false;
-                match paths {
-                    Ok(Ok(Some(paths))) => input.update(cx, |state, cx| {
-                        for path in paths {
-                            let name = path.strip_prefix(&root).unwrap_or(&path).display();
-                            let text = if mention {
-                                format!("@\"{name}\" ")
-                            } else {
-                                format!("[File: {name}] ")
-                            };
-                            state.insert(text, w, cx);
-                        }
-                    }),
-                    Ok(Ok(None)) => {}
-                    _ => draft.picker_error = true,
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+                self.transcripts.get_mut(&key).unwrap().composer.paused = true;
+            }
+        }
+        cx.notify();
+        done
     }
 
     pub(super) fn composer(&self, key: ThreadKey, cx: &Context<Self>) -> Div {
@@ -516,24 +615,16 @@ impl Workspace {
             .min_w_0()
             .flex_wrap()
             .gap(px(4.))
-            .child(
-                Button::new("attach")
-                    .ghost()
-                    .compact()
-                    .icon(IconName::Plus)
-                    .tooltip("Attach a file or image by path")
-                    .on_click(
-                        cx.listener(move |this, _, w, cx| this.pick_files(key, false, w, cx)),
-                    ),
-            )
-            .child(
-                Button::new("mention")
-                    .ghost()
-                    .compact()
-                    .label("@")
-                    .tooltip("Mention files")
-                    .on_click(cx.listener(move |this, _, w, cx| this.pick_files(key, true, w, cx))),
-            )
+            .when(view.example.is_none(), |d| {
+                d.child(self.context_button(key, cx)).child(
+                    Button::new("mention")
+                        .ghost()
+                        .compact()
+                        .label("@")
+                        .tooltip("Mention a file or folder")
+                        .on_click(cx.listener(move |s, _, w, cx| s.insert_prompt(key, "@", w, cx))),
+                )
+            })
             .child(self.model_button(key, cx))
             .when(
                 view.example.is_none() && (!efforts.is_empty() || reasoning.is_some()),
@@ -571,7 +662,12 @@ impl Workspace {
                     )
                 },
             );
+        let controls = controls.when(view.example.is_none(), |d| {
+            d.child(self.permission_button(key, cx))
+        });
         let busy = view.example.is_none() && self.project_busy(key);
+        let active = view.example.is_none() && (running || waiting);
+        let has_text = !draft.input.read(cx).value().trim().is_empty();
         let action = if running || (waiting && view.example.is_none()) {
             Button::new("stop")
                 .label("Stop")
@@ -587,10 +683,17 @@ impl Workspace {
                 } else {
                     "Enter to send · Shift+Enter for a new line"
                 })
-                .on_click(cx.listener(move |this, _, w, cx| this.send(key, w, cx)))
+                .when(!thread.queue.is_empty() || draft.editing.is_some(), |b| {
+                    b.label(if draft.editing.is_some() {
+                        "Save"
+                    } else {
+                        "Queue"
+                    })
+                })
+                .on_click(cx.listener(move |this, _, w, cx| this.submit_prompt(key, w, cx)))
         };
         v_flex()
-            .flex_shrink_0()
+            .when(draft.expanded,|d|d.flex_1().min_h_0()).when(!draft.expanded,|d|d.flex_shrink_0())
             .px(px(24.))
             .pb(px(16.))
             .pt(px(8.))
@@ -614,24 +717,22 @@ impl Workspace {
                     ))
             })
             .when(waiting, |d| d.child(self.approval(key, cx)))
-            .when(draft.picker_error, |d| {
-                d.child(
-                    div()
-                        .text_color(c.warning)
-                        .child("File picker unavailable. Enter a path instead."),
-                )
-            })
+            .when(view.example.is_none()&&!thread.queue.is_empty(),|d|d.child(self.queue_panel(key,cx)))
+            .when(draft.editing.is_some(),|d|d.child(h_flex().gap(px(6.)).child("Editing queued prompt").child(Button::new("cancel-edit").ghost().compact().label("Keep as draft").on_click(cx.listener(move|s,_,_,cx|{s.transcripts.get_mut(&key).unwrap().composer.draft.editing=None;cx.notify();})))))
+            .when(view.composer.checking,|d|d.child(div().text_color(c.muted_foreground).child("Checking attachments…")))
+            .when_some(draft.error.clone(),|d,e|d.child(div().text_color(c.warning).child(e)))
             .child(
-                v_flex()
+                v_flex().id("prompt-surface")
+                    .when(draft.expanded,|d|d.flex_1().min_h_0())
                     .rounded(theme::SURFACE_RADIUS)
                     .border_1()
                     .border_color(c.border)
                     .bg(c.muted)
-                    .child(
-                        Textarea::new(&draft.input)
-                            .appearance(false)
-                            .bordered(false),
-                    )
+                    .when(view.example.is_none(),|d|d.drag_over::<ExternalPaths>(|style,_,_,cx|style.border_color(cx.theme().primary).bg(cx.theme().accent))
+                    .on_drop(cx.listener(move|s,files:&ExternalPaths,w,cx|s.attach(key,files.paths().to_vec(),w,cx)))
+                    .child(self.context_strip(key,cx)))
+                    .when(draft.expanded,|d|d.child(div().px(px(12.)).pt(px(8.)).text_size(px(12.)).text_color(c.muted_foreground).child("Edit prompt")))
+                    .child(self.prompt_editor(key,cx))
                     .child(
                         h_flex()
                             .border_t_1()
@@ -641,13 +742,17 @@ impl Workspace {
                             .child(controls)
                             .when_some(thread.usage.as_ref().and_then(|u|u.context).filter(|(_,limit)|*limit>0&&view.example.is_none()),|d,(used,limit)|{
                                 let percent=100.*used as f32/limit as f32;
-                                d.child(h_flex().gap(px(4.)).text_size(px(11.)).text_color(c.muted_foreground)
-                                .child(ProgressCircle::new("context").with_size(px(15.)).value(percent).color(c.primary).accessibility_label("Context used"))
+                                d.child(h_flex().id("show-usage").cursor_pointer().on_click(cx.listener(move|s,_,w,cx|s.add_context(key,ContextAction::Usage,w,cx))).gap(px(4.)).text_size(px(11.)).text_color(c.muted_foreground)
+                                .child(ProgressCircle::new("context").with_size(px(15.)).value(percent).color(if percent>=95.{c.danger}else if percent>=75.{c.warning}else{c.primary}).accessibility_label("Context used"))
                                 .child(format!("{percent:.0}%")))
                             })
-                            .child(action),
+                            .child(action)
+                            .when(active&&has_text,|d|d.child(Button::new("enqueue").compact().primary().label(if draft.editing.is_some(){"Save"}else{"Queue"}).on_click(cx.listener(move|s,_,w,cx|s.submit_prompt(key,w,cx))))),
                     ),
             )
+            .child(h_flex().justify_between().gap(px(12.)).text_size(px(11.)).text_color(c.muted_foreground)
+                .child(div().flex_1().min_w_0().truncate().child(if draft.expanded{"Ctrl+Enter to send · Esc to collapse"}else if active{"Enter to queue · Shift+Enter for newline"}else{"Enter to send · Shift+Enter for newline · / for commands"}))
+                .child(format!("{} chars",draft.input.read(cx).value().chars().count())))
     }
 
     fn approval(&self, key: ThreadKey, cx: &Context<Self>) -> Div {

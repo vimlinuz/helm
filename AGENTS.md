@@ -15,8 +15,10 @@ stable indices while the app runs. Removed threads are omitted from saved snapsh
 Enter sends a prompt to the selected
 provider and Shift+Enter inserts a newline. Drafts stay with each thread.
 Use an empty thread’s example conversation to try Deny and Allow once. The
-example has a separate draft and never runs commands. File references insert
-paths only. Choose a provider before the first prompt. The
+example has a separate draft and never runs commands. File and directory
+references use paths. Image attachments send content. Test clipboard, image
+and queued requests with disposable data and local provider fixtures. Queues
+start paused after a restart or interrupted turn. Choose a provider before the first prompt. The
 provider uses its own local authentication and can edit the project. Only open
 trusted projects. The CLI must be installed on PATH and configured separately.
 

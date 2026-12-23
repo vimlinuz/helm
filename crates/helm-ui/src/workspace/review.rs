@@ -54,6 +54,16 @@ pub(super) struct Review {
 }
 
 impl Review {
+    pub(super) fn context(&self) -> Option<(&Repository, Option<&Change>)> {
+        let repo = self.repo.as_ref()?;
+        Some((
+            repo,
+            self.selected
+                .filter(|_| !self.files)
+                .and_then(|i| repo.changes.get(i)),
+        ))
+    }
+
     fn new(project: PathBuf, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter = cx.new(|cx| InputState::new(w, cx).placeholder("Find a file…"));
         let message = cx.new(|cx| InputState::new(w, cx).placeholder("Commit message"));

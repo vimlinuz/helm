@@ -10,8 +10,25 @@ pub enum Activity {
     Failed,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Eq)]
+pub struct QueuedPrompt {
+    pub text: String,
+    pub files: Vec<PathBuf>,
+    pub model: String,
+    pub effort: Option<String>,
+    pub read_only: bool,
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Thread {
+    #[serde(default)]
+    pub attachments: Vec<PathBuf>,
+    #[serde(default)]
+    pub queue: Vec<QueuedPrompt>,
+    #[serde(default)]
+    pub read_only: bool,
+    #[serde(default)]
+    pub history_start: usize,
     #[serde(default = "new_thread_id")]
     pub id: String,
     #[serde(default)]
@@ -66,6 +83,8 @@ impl Project {
         t.removed = true;
         t.entries = Vec::new();
         t.draft = String::new();
+        t.queue.clear();
+        t.attachments.clear();
         t.session_id = None;
         t.title = String::new();
     }
@@ -143,6 +162,10 @@ impl Workspace {
             usage: None,
             model: String::new(),
             effort: None,
+            attachments: vec![],
+            queue: vec![],
+            read_only: false,
+            history_start: 0,
             draft: String::new(),
             session_id: None,
             provider: crate::ProviderKind::Codex,
@@ -246,6 +269,10 @@ impl Thread {
         Self {
             id: new_thread_id(),
             title,
+            attachments: vec![],
+            queue: vec![],
+            read_only: self.read_only,
+            history_start: self.history_start.min(count),
             entries: self.entries.iter().take(count).cloned().collect(),
             model: self.model.clone(),
             effort: self.effort.clone(),

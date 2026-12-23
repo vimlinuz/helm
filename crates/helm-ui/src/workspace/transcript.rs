@@ -152,6 +152,9 @@ impl Workspace {
             });
         let footer = self.composer(key, cx);
         let pane = v_flex().size_full().child(header);
+        if self.transcripts[&key].composer.draft.expanded {
+            return pane.child(footer).into_any_element();
+        }
         if count == 0 {
             return pane
                 .child(

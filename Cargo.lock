@@ -3120,6 +3120,7 @@ dependencies = [
 name = "helm-provider"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "getrandom 0.4.4",
  "helm-core",
  "reqwest",
@@ -3136,6 +3137,7 @@ dependencies = [
  "helm-core",
  "portable-pty",
  "serde_json",
+ "tempfile",
  "tokio",
  "tree-sitter-nix",
  "vt100",

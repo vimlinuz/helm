@@ -162,6 +162,9 @@ impl Navigation {
     pub(super) fn current(&self) -> &Model {
         &self.spaces[self.active]
     }
+    pub(super) fn directory(&self, key: ThreadKey) -> PathBuf {
+        self.spaces[key.0].projects[key.1].path.clone()
+    }
     fn current_mut(&mut self) -> &mut Model {
         &mut self.spaces[self.active]
     }

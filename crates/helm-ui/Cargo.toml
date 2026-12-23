@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+tempfile.workspace = true
 helm-core.workspace = true
 gpui-kit.workspace = true
 tree-sitter-nix.workspace = true
