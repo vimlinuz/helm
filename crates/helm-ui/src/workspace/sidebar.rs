@@ -329,7 +329,32 @@ impl Workspace {
                     ),
             );
         if panel == Panel::Settings {
+            for (name, health) in ["Codex", "OpenCode"].into_iter().zip(&self.health) {
+                let version = health
+                    .as_ref()
+                    .and_then(|h| h.version.as_deref())
+                    .unwrap_or_default();
+                let status = health.as_ref().map_or("Checking…", |h| h.status);
+                content = content.child(
+                    v_flex().child(format!("{name} {version}")).child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(if health.as_ref().is_some_and(|h| h.ready) {
+                                cx.theme().success
+                            } else {
+                                cx.theme().muted_foreground
+                            })
+                            .child(status),
+                    ),
+                );
+            }
             return content
+                .child(
+                    Button::new("refresh-providers")
+                        .compact()
+                        .label("Refresh providers")
+                        .on_click(cx.listener(|s, _, _, cx| s.refresh_health(cx))),
+                )
                 .child(
                     Button::new("times")
                         .compact()
@@ -347,7 +372,7 @@ impl Workspace {
                 .child(
                     div()
                         .text_color(cx.theme().muted_foreground)
-                        .child("Workspace data lasts until you quit Helm."),
+                        .child("Workspace data is saved locally."),
                 );
         }
         if panel == Panel::Workspaces {

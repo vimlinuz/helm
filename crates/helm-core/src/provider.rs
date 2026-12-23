@@ -32,5 +32,13 @@ pub struct Turn {
 }
 
 pub trait Provider {
+    fn health(&self, kind: ProviderKind) -> oneshot::Receiver<Health>;
     fn start(&self, prompt: Prompt, saved: oneshot::Receiver<bool>) -> Turn;
+}
+
+#[derive(Debug)]
+pub struct Health {
+    pub version: Option<String>,
+    pub status: &'static str,
+    pub ready: bool,
 }

@@ -9,25 +9,40 @@ use tokio::{
 };
 
 pub(super) async fn run(prompt: Prompt, tx: &Events, cancel: oneshot::Receiver<()>) -> Result<()> {
-    let mut child = Command::new("codex")
-        .args(["app-server", "--listen", "stdio://"])
-        .current_dir(&prompt.directory)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| format!("Cannot launch codex: {e}"))?;
-    let mut rpc = Rpc {
-        input: child.stdin.take().ok_or("No Codex stdin")?,
-        output: BufReader::new(child.stdout.take().ok_or("No Codex stdout")?).lines(),
-    };
+    let (mut child, mut rpc) = launch(&prompt.directory)?;
     let result = rpc.chat(prompt, tx, cancel).await;
     drop(rpc);
     if timeout(Duration::from_secs(2), child.wait()).await.is_err() {
         let _ = child.kill().await;
     }
     result
+}
+
+type Server = Rpc<tokio::process::ChildStdout, tokio::process::ChildStdin>;
+fn launch(dir: &std::path::Path) -> Result<(tokio::process::Child, Server)> {
+    let mut child = Command::new("codex")
+        .args(["app-server", "--listen", "stdio://"])
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("Cannot launch codex: {e}"))?;
+    let rpc = Rpc {
+        input: child.stdin.take().ok_or("No Codex stdin")?,
+        output: BufReader::new(child.stdout.take().ok_or("No Codex stdout")?).lines(),
+    };
+    Ok((child, rpc))
+}
+
+pub(super) async fn probe() -> Result<bool> {
+    let (_child, mut rpc) = launch(std::path::Path::new("/"))?;
+    rpc.initialize().await?;
+    let response = rpc
+        .call(2, "account/read", json!({"refreshToken":false}))
+        .await?;
+    Ok(response["account"].is_object() || response["requiresOpenaiAuth"] == false)
 }
 
 struct Rpc<R, W> {
@@ -76,7 +91,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
         )
         .await
     }
-    async fn start(&mut self, p: &Prompt, tx: &Events) -> Result<(String, String)> {
+    async fn initialize(&mut self) -> Result<()> {
         self.call(
             1,
             "initialize",
@@ -84,6 +99,10 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
         )
         .await?;
         self.send(json!({"method":"initialized"})).await?;
+        Ok(())
+    }
+    async fn start(&mut self, p: &Prompt, tx: &Events) -> Result<(String, String)> {
+        self.initialize().await?;
         let mut args =
             json!({"cwd":p.directory,"sandbox":"workspace-write","approvalPolicy":"on-request"});
         let method = if let Some(session) = &p.session {

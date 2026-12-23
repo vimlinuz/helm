@@ -150,7 +150,16 @@ impl Workspace {
                 _ => "Connecting…",
             },
             Activity::Failed => "Turn interrupted or failed",
-            _ => "Ready · Connects on send",
+            _ => self.health
+                [usize::from(self.nav.thread_at(key).provider == ProviderKind::OpenCode)]
+            .as_ref()
+            .map_or("Checking provider…", |h| {
+                if h.ready {
+                    "Ready · Connects on send"
+                } else {
+                    h.status
+                }
+            }),
         }
     }
 
