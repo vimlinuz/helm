@@ -74,6 +74,10 @@ impl Navigation {
         Some((key, model.thread()?))
     }
 
+    pub(super) fn show_times(&self) -> bool {
+        self.show_times
+    }
+
     pub(super) fn thread_mut(
         &mut self,
         (s, p, t): ThreadKey,

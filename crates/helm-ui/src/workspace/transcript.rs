@@ -207,6 +207,7 @@ fn transcript_row(
     cx: &App,
 ) -> Div {
     let this = workspace.read(cx);
+    let show_times = this.nav.show_times();
     let view = &this.transcripts[&key];
     let entries = view
         .example
@@ -215,7 +216,7 @@ fn transcript_row(
     let row = match &entries[i] {
         Entry::User { detail, text } => message(
             "Developer",
-            detail,
+            if show_times { detail } else { "" },
             div().child(text.clone()),
             false,
             Some(text.clone()),
@@ -224,7 +225,7 @@ fn transcript_row(
         ),
         Entry::Assistant { detail, markdown } => message(
             provider,
-            detail,
+            if show_times { detail } else { "" },
             TextView::markdown(("reply", i), markdown.clone())
                 .style(TextViewStyle {
                     highlight_theme: cx.theme().highlight_theme.clone(),
@@ -292,15 +293,14 @@ fn message(
     cx: &App,
 ) -> AnyElement {
     let c = &cx.theme().colors;
-    let mut meta = h_flex()
-        .gap(px(8.))
-        .text_color(c.muted_foreground)
-        .child(
-            div()
-                .when(assistant, |d| d.text_color(c.primary))
-                .child(author),
-        )
-        .child(detail.to_owned());
+    let mut meta = h_flex().gap(px(8.)).text_color(c.muted_foreground).child(
+        div()
+            .when(assistant, |d| d.text_color(c.primary))
+            .child(author),
+    );
+    if !detail.is_empty() {
+        meta = meta.child(detail.to_owned());
+    }
     if let Some(value) = copy {
         meta = meta.child(
             Clipboard::new(("copy-message", i))
