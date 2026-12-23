@@ -1,0 +1,320 @@
+//! OpenCode 2.5 HTTP API. Each turn owns a private authenticated loopback server.
+use super::*;
+use reqwest::{Client, RequestBuilder, Response};
+use serde_json::{Value, json};
+use std::{collections::HashMap, process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    process::Command,
+    time::timeout,
+};
+
+struct Api {
+    client: Client,
+    base: String,
+    password: String,
+}
+
+pub(super) async fn run(p: Prompt, tx: &Events, mut cancel: oneshot::Receiver<()>) -> Result<()> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    let password = format!("{:032x}", u128::from_ne_bytes(bytes));
+    let mut child = Command::new("opencode")
+        .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
+        .current_dir(&p.directory)
+        .env("OPENCODE_SERVER_PASSWORD", &password)
+        .env("OPENCODE_SERVER_USERNAME", "opencode")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("Cannot launch opencode: {e}"))?;
+    let mut lines = BufReader::new(child.stdout.take().ok_or("No OpenCode stdout")?).lines();
+    let startup = async {
+        while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+            if let Some(port) = line.strip_prefix("server listening on http://127.0.0.1:")
+                && let Ok(port) = port.trim().parse::<u16>()
+            {
+                return Ok(port);
+            }
+        }
+        Err("OpenCode exited before startup. Helm requires OpenCode 2.5.".to_owned())
+    };
+    let port = tokio::select! {
+        _=&mut cancel=>return Err("Stopped during OpenCode startup.".into()),
+        port=timeout(Duration::from_secs(30),startup)=>port.map_err(|_|"OpenCode startup timed out")??,
+    };
+    let drain = tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+    let api = Api {
+        client: Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| e.to_string())?,
+        base: format!("http://127.0.0.1:{port}/api"),
+        password,
+    };
+    let result = api.chat(p, tx, cancel).await;
+    let _ = child.kill().await;
+    drain.abort();
+    result
+}
+
+fn identifier(value: &str) -> Result<&str> {
+    if value.is_empty()
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err("Invalid OpenCode identifier".into());
+    }
+    Ok(value)
+}
+
+fn model(value: &str) -> Result<Value> {
+    let (provider, id) = value
+        .split_once('/')
+        .filter(|(p, id)| !p.is_empty() && !id.is_empty())
+        .ok_or("Use provider/model for OpenCode, or leave the model blank.")?;
+    Ok(json!({"providerID":provider,"id":id}))
+}
+
+impl Api {
+    async fn request(&self, builder: RequestBuilder) -> Result<Response> {
+        let response = builder
+            .basic_auth("opencode", Some(&self.password))
+            .send()
+            .await
+            .map_err(|e| format!("OpenCode request failed: {}", e.without_url()))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "OpenCode returned {}. Check your session, model and provider configuration.",
+                response.status()
+            ));
+        }
+        Ok(response)
+    }
+    async fn post(&self, path: &str, body: Value) -> Result<Response> {
+        self.request(
+            self.client
+                .post(format!("{}{path}", self.base))
+                .json(&body)
+                .timeout(Duration::from_secs(30)),
+        )
+        .await
+    }
+    async fn session(&self, p: &Prompt) -> Result<String> {
+        let selected = p.model.as_deref().map(model).transpose()?;
+        if let Some(id) = &p.session {
+            let path = format!("/session/{}", identifier(id)?);
+            let info = self
+                .request(
+                    self.client
+                        .get(format!("{}{path}", self.base))
+                        .timeout(Duration::from_secs(20)),
+                )
+                .await?
+                .json::<Value>()
+                .await
+                .map_err(|_| "Invalid OpenCode session")?;
+            if info["data"]["location"]["directory"] != json!(p.directory) {
+                return Err("OpenCode session belongs to a different directory.".into());
+            }
+            if let Some(model) = selected {
+                self.post(&format!("{path}/model"), json!({"model":model}))
+                    .await?;
+            }
+            return Ok(id.clone());
+        }
+        let info = self
+            .post(
+                "/session",
+                json!({"model":selected,"location":{"directory":p.directory}}),
+            )
+            .await?
+            .json::<Value>()
+            .await
+            .map_err(|_| "OpenCode 2.5 session API unavailable")?;
+        Ok(identifier(field(&info["data"], "id")?)?.into())
+    }
+
+    async fn chat(&self, p: Prompt, tx: &Events, mut cancel: oneshot::Receiver<()>) -> Result<()> {
+        let id = tokio::select! {
+            biased;
+            _=&mut cancel=>return Err("Stopped before sending.".into()),
+            id=self.session(&p)=>id?,
+        };
+        emit(tx, Event::Connected(id.clone())).await?;
+        let mut active = false;
+        let result = tokio::select! {
+            biased;
+            _=cancel=>Err("OpenCode turn stopped.".to_owned()),
+            result=self.stream(&id,p.text,tx,&mut active)=>result,
+        };
+        if active && let Err(error) = &result {
+            let path = format!("/session/{id}/interrupt");
+            let interrupt = self.post(&path, json!({}));
+            if !matches!(timeout(Duration::from_secs(3), interrupt).await, Ok(Ok(_))) {
+                return Err(format!("{} OpenCode did not confirm interruption.", error));
+            }
+        }
+        result
+    }
+
+    async fn stream(&self, id: &str, text: String, tx: &Events, active: &mut bool) -> Result<()> {
+        let mut response = timeout(
+            Duration::from_secs(15),
+            self.request(self.client.get(format!("{}/event", self.base))),
+        )
+        .await
+        .map_err(|_| "OpenCode event connection timed out")??;
+        if !response
+            .headers()
+            .get("content-type")
+            .and_then(|h| h.to_str().ok())
+            .is_some_and(|s| s.starts_with("text/event-stream"))
+        {
+            return Err("Expected an OpenCode 2.5 event stream.".into());
+        }
+        *active = true;
+        self.post(&format!("/session/{id}/prompt"), json!({"text":text}))
+            .await?;
+        let mut sse = Sse::default();
+        let mut tools = HashMap::new();
+        let mut streamed = std::collections::HashSet::new();
+        while let Some(chunk) = timeout(Duration::from_secs(90), response.chunk())
+            .await
+            .map_err(|_| "OpenCode heartbeat timed out")?
+            .map_err(|_| "OpenCode stream failed")?
+        {
+            for event in sse.feed(&chunk)? {
+                let data = &event["data"];
+                if data["sessionID"] != id {
+                    continue;
+                }
+                let kind = field(&event, "type")?;
+                if kind.starts_with("session.execution.") && kind != "session.execution.started" {
+                    *active = false;
+                }
+                match kind {
+                    "session.text.delta" | "session.text.ended" => {
+                        let key = (
+                            field(data, "assistantMessageID")?.to_owned(),
+                            data["ordinal"].as_u64(),
+                        );
+                        if kind.ends_with("delta") {
+                            streamed.insert(key);
+                            emit(tx, Event::Text(field(data, "delta")?.into())).await?;
+                        } else if !streamed.remove(&key) {
+                            emit(tx, Event::Text(field(data, "text")?.into())).await?;
+                        }
+                    }
+                    "session.tool.input.started" => {
+                        tools.insert(
+                            field(data, "id")?.to_owned(),
+                            field(data, "name")?.to_owned(),
+                        );
+                    }
+                    "session.tool.success" | "session.tool.failed" => {
+                        let summary = tools
+                            .remove(field(data, "id")?)
+                            .unwrap_or_else(|| "OpenCode tool".into());
+                        let output = data["content"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|v| v["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        emit(
+                            tx,
+                            Event::Tool {
+                                summary,
+                                output: data["error"]["message"]
+                                    .as_str()
+                                    .map_or(output, String::from),
+                                exit: None,
+                            },
+                        )
+                        .await?;
+                    }
+                    "permission.asked" => {
+                        let request = identifier(field(data, "id")?)?;
+                        let details = format!(
+                            "{}\n{}\n{}",
+                            field(data, "action")?,
+                            data["resources"],
+                            data["message"].as_str().unwrap_or_default()
+                        );
+                        let decision = if approve(tx, details).await? {
+                            "once"
+                        } else {
+                            "reject"
+                        };
+                        self.post(
+                            &format!("/session/{id}/permission/{request}/reply"),
+                            json!({"decision":decision}),
+                        )
+                        .await?;
+                    }
+                    "form.created" => {
+                        return Err(
+                            "OpenCode requested an interactive form that Helm cannot display yet."
+                                .into(),
+                        );
+                    }
+                    "session.execution.succeeded" => return Ok(()),
+                    "session.execution.interrupted" => {
+                        return Err("OpenCode interrupted the turn.".into());
+                    }
+                    "session.execution.failed" => {
+                        return Err(data["error"]["message"]
+                            .as_str()
+                            .unwrap_or("OpenCode turn failed")
+                            .into());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Err("OpenCode disconnected before completion.".into())
+    }
+}
+
+// Network chunks can split a UTF-8 character, a line, or an entire SSE frame.
+#[derive(Default)]
+struct Sse {
+    line: Vec<u8>,
+    data: String,
+}
+impl Sse {
+    fn feed(&mut self, chunk: &[u8]) -> Result<Vec<Value>> {
+        let mut events = Vec::new();
+        for &byte in chunk {
+            if self.line.len() + self.data.len() > 16 * 1024 * 1024 {
+                return Err("OpenCode event exceeded 16 MiB".into());
+            }
+            if byte != b'\n' {
+                self.line.push(byte);
+                continue;
+            }
+            let line = std::str::from_utf8(&self.line)
+                .map_err(|_| "Invalid OpenCode event encoding")?
+                .trim_end_matches('\r');
+            if line.is_empty() && !self.data.is_empty() {
+                events
+                    .push(serde_json::from_str(&self.data).map_err(|_| "Invalid OpenCode event")?);
+                self.data.clear();
+            } else if let Some(data) = line.strip_prefix("data:") {
+                self.data.push_str(data.trim_start());
+                self.data.push('\n');
+            }
+            self.line.clear();
+        }
+        Ok(events)
+    }
+}
+
+#[cfg(test)]
+mod tests;

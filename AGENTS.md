@@ -11,23 +11,37 @@ bar to create or switch workspaces, Ctrl+O to add a directory, Ctrl+N to name
 a thread and Ctrl+Shift+F to search. Enter selects the first match. Ctrl+B
 toggles projects, Ctrl+Shift+B toggles changes, Ctrl+, opens settings and Ctrl+Q
 quits. The core navigation model uses
-append-only indices within a saved snapshot. Enter sends a local
-simulated prompt and Shift+Enter inserts a newline. Drafts stay with each thread.
+append-only indices within a saved snapshot. Enter sends a prompt to the selected
+provider and Shift+Enter inserts a newline. Drafts stay with each thread.
 Use an empty thread’s example conversation to try Deny and Allow once. The
 example has a separate draft and never runs commands. File references insert
-paths only. Live providers are planned.
+paths only. Choose a provider before the first prompt. The
+provider uses its own local authentication and can edit the project. Only open
+trusted projects. The CLI must be installed on PATH and configured separately.
+
+- Codex uses App Server over stdio (tested with 0.177.4), workspace-write and
+  on-request approvals. Helm supports command and file-change decisions.
+- OpenCode uses the 2.5 HTTP API (tested with 2.5.1), an authenticated local
+  server on an ephemeral loopback port and SSE. Enter a model as provider/model
+  or leave it blank. Its own permission configuration applies. Interactive forms
+  are unsupported.
+
+Each turn launches a process and resumes the saved provider session when
+available. Stop requests interruption. Check changes before retrying after
+an error or unexpected shutdown. Helm never replays pending prompts automatically.
+Old simulated history remains visible and is not sent to a new provider session.
 
 The review panel uses the Git CLI on the selected repository. Refresh after
 external edits. Stage, Unstage, Commit staged and confirmed Discard affect the
-real repository, even when a simulated conversation is open. Use disposable
+real repository, even during an example conversation. Use disposable
 repositories for testing. Source and patch previews are limited to 2 MiB.
 
 SQLite stores a versioned session snapshot in `$XDG_DATA_HOME/helm/session.sqlite3`
 (default `~/.local/share/helm/session.sqlite3`). Workspace selection, projects,
-threads, providers, simulated history and drafts survive restart. Use a temporary
+threads, providers, session IDs, history and drafts survive restart. Use a temporary
 XDG_DATA_HOME for UI tests. The example conversation stays in memory.
 
-The first milestone is one complete conversation. Open a project, create a
+Verify a complete conversation after provider changes. Open a project, create a
 thread, send a prompt, stream a reply, then reopen the saved thread after restart.
 Use a fake provider to exercise this flow before relying on live agents.
 
