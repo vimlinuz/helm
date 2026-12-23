@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Helm
+Comment=Work with Codex and OpenCode in local Git projects
+Exec=helm-desktop
+Icon=helm
+Terminal=false
+Categories=Development;IDE;
+StartupWMClass=helm

@@ -137,3 +137,8 @@ turn in the same canonical project directory until the current one finishes.
 Ctrl+Shift+A opens active agents, Ctrl+Shift+W opens worktrees, Ctrl+Shift+L
 switches light/dark mode and Ctrl+, shows settings and the keyboard guide.
 Theme and timestamp preferences persist in SQLite.
+
+Build the x86-64 Linux package with `nix build`. Run the resulting
+`./result/bin/helm-desktop` in a graphical session. The packaged application
+expects provider CLIs on the desktop user's PATH. Keep release packaging
+and launcher assets in `packaging/`.
