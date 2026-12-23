@@ -2,7 +2,7 @@ use super::*;
 use gpui_kit::component::{
     clipboard::Clipboard,
     message_scroller::{MessageScroller, MessageScrollerState},
-    text::TextView,
+    text::{TextView, TextViewStyle},
 };
 use helm_core::{Entry, ProviderKind, navigation::Activity};
 use std::collections::{HashMap, HashSet};
@@ -223,6 +223,10 @@ fn transcript_row(
             provider,
             detail,
             TextView::markdown(("reply", i), markdown.clone())
+                .style(TextViewStyle {
+                    highlight_theme: cx.theme().highlight_theme.clone(),
+                    ..Default::default()
+                })
                 .selectable(true)
                 .scrollable(false)
                 .code_block_actions(|block, _, _| {

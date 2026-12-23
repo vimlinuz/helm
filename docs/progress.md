@@ -35,3 +35,11 @@ the development shell restored a project and light mode and ran commands in
 that project's terminal. The desktop workflow also exercised parallel approval
 requests, independent cancellation and a confirmed fast-forward in a disposable
 repository. The live checks above are separate from normal builds.
+
+## Syntax highlighting
+
+The review panel and assistant Markdown fences share Tree-sitter grammars and
+light/dark token colors. Files and both Git diff layouts use GPUI Kit detection
+plus an explicit Nix mapping. Unknown extensions stay plain. Diff highlighting
+runs per hunk in the background and skips coloring lines over 1,000 bytes.
+The existing 2 MiB preview limit still applies.
