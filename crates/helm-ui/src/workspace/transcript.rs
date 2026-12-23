@@ -107,6 +107,32 @@ impl Workspace {
                     .text_size(px(15.))
                     .child(title),
             )
+            .when_some(thread.usage.as_ref().filter(|_| !preview), |row, usage| {
+                let mut label = format!("{} in · {} out", usage.input, usage.output);
+                if let Some((used, limit)) = usage.context {
+                    label.push_str(&format!(
+                        " · {:.0}% context",
+                        used as f64 * 100.0 / limit as f64
+                    ));
+                }
+                if let Some(cost) = usage.cost_usd {
+                    label.push_str(&format!(" · ${cost:.4}"));
+                }
+                let mut detail = format!(
+                    "Session tokens\n{} input · {} output\nCache read {} · write {}",
+                    usage.input, usage.output, usage.cache_read, usage.cache_write
+                );
+                if let Some((used, limit)) = usage.context {
+                    detail.push_str(&format!("\nContext {used} / {limit}"));
+                }
+                row.child(
+                    Button::new("session-usage")
+                        .compact()
+                        .ghost()
+                        .label(label)
+                        .tooltip(detail),
+                )
+            })
             .child(
                 div()
                     .rounded(px(4.))

@@ -6,7 +6,7 @@ verified step into main and push before the next step. Use isolated test data.
 - [x] Provider health — local version, startup and account checks with refresh
 - [x] Model discovery and saved choices
 - [x] Live validation attempted once per provider in disposable repositories
-- [ ] Token usage and reported cost
+- [x] Token usage and reported cost
 - [ ] Session recovery
 - [ ] Integrated terminal
 - [ ] Git worktree management

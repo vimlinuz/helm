@@ -184,6 +184,32 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                 continue;
             }
             match method {
+                "thread/tokenUsage/updated" => {
+                    let usage = &p["tokenUsage"];
+                    let total = &usage["total"];
+                    if let (Some(input), Some(output)) = (
+                        total["inputTokens"].as_u64(),
+                        total["outputTokens"].as_u64(),
+                    ) {
+                        emit(
+                            tx,
+                            Event::Usage(helm_core::provider::Usage {
+                                input,
+                                output,
+                                cache_read: total["cachedInputTokens"].as_u64().unwrap_or_default(),
+                                cache_write: total["cacheWriteInputTokens"]
+                                    .as_u64()
+                                    .unwrap_or_default(),
+                                context: usage["last"]["totalTokens"]
+                                    .as_u64()
+                                    .zip(usage["modelContextWindow"].as_u64())
+                                    .filter(|(_, limit)| *limit > 0),
+                                cost_usd: None,
+                            }),
+                        )
+                        .await?;
+                    }
+                }
                 "item/agentMessage/delta" => {
                     streamed.insert(field(p, "itemId")?.to_owned());
                     emit(tx, Event::Text(field(p, "delta")?.into())).await?;
@@ -320,6 +346,10 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(events.recv().await, Some(Event::Connected(_))));
+        fake.send(json!({"method":"thread/tokenUsage/updated","params":{"threadId":"s","turnId":"t","tokenUsage":{"total":{"inputTokens":50,"outputTokens":4},"last":{"totalTokens":25},"modelContextWindow":100}}})).await.unwrap();
+        assert!(
+            matches!(events.recv().await,Some(Event::Usage(u)) if u.context==Some((25,100)) && u.cost_usd.is_none())
+        );
         for id in ["other", "s"] {
             fake.send(json!({"method":"item/agentMessage/delta","params":{"threadId":id,"turnId":"t","itemId":"i","delta":id}})).await.unwrap();
         }

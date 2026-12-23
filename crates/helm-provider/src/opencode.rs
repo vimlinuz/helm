@@ -237,6 +237,29 @@ impl Api {
                     *active = false;
                 }
                 match kind {
+                    "session.usage.updated" => {
+                        let tokens = &data["tokens"];
+                        if let (Some(input), Some(output)) =
+                            (tokens["input"].as_u64(), tokens["output"].as_u64())
+                        {
+                            emit(
+                                tx,
+                                Event::Usage(helm_core::provider::Usage {
+                                    input,
+                                    output,
+                                    cache_read: tokens["cache"]["read"]
+                                        .as_u64()
+                                        .unwrap_or_default(),
+                                    cache_write: tokens["cache"]["write"]
+                                        .as_u64()
+                                        .unwrap_or_default(),
+                                    context: None,
+                                    cost_usd: data["cost"].as_f64(),
+                                }),
+                            )
+                            .await?;
+                        }
+                    }
                     "session.text.delta" | "session.text.ended" => {
                         let key = (
                             field(data, "assistantMessageID")?.to_owned(),
