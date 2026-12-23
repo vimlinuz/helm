@@ -3,11 +3,12 @@ use gpui_kit::component::{
     Disableable,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
     menu::{DropdownMenu, PopupMenuItem},
-    text::TextView,
 };
+use helm_core::provider::{Event, Prompt, Turn};
 use helm_core::{Entry, ProviderKind, navigation::Activity};
 use sidebar::ThreadKey;
 use std::time::{Duration, SystemTime};
+use tokio::sync::oneshot;
 
 const COMMAND: &str = "cargo test -p helm-db recovery";
 
@@ -68,6 +69,8 @@ pub(super) struct Composer {
     saved: Option<Draft>,
     waiting: bool,
     reply: Option<Task<()>>,
+    approval: Option<(String, oneshot::Sender<bool>)>,
+    stop: Option<oneshot::Sender<()>>,
 }
 
 impl Composer {
@@ -82,6 +85,8 @@ impl Composer {
             saved: None,
             waiting: false,
             reply: None,
+            approval: None,
+            stop: None,
         }
     }
     pub(super) fn open_example(
@@ -112,7 +117,7 @@ fn can_send(activity: Activity, text: &str) -> bool {
 impl Workspace {
     pub(super) fn activity(&self, key: ThreadKey) -> Activity {
         if let Some(view) = self.transcripts.get(&key) {
-            if view.composer.waiting {
+            if view.composer.waiting || view.composer.approval.is_some() {
                 return Activity::Waiting;
             }
             if view.composer.reply.is_some() {
@@ -128,10 +133,18 @@ impl Workspace {
         let Some((key, _)) = self.nav.selected_thread() else {
             return "No active session";
         };
+        if self
+            .transcripts
+            .get(&key)
+            .is_some_and(|v| v.example.is_some())
+        {
+            return "Example · Local preview";
+        }
         match self.activity(key) {
-            Activity::Waiting => "Example · Waiting for approval",
-            Activity::Running => "Local simulation · Responding",
-            _ => "Local simulation · No provider connected",
+            Activity::Waiting => "Waiting for approval",
+            Activity::Running => "Provider running",
+            Activity::Failed => "Turn interrupted or failed",
+            _ => "Ready · Connects on send",
         }
     }
 
@@ -161,6 +174,12 @@ impl Workspace {
 
     fn decide(&mut self, key: ThreadKey, allow: bool, cx: &mut Context<Self>) {
         let view = self.transcripts.get_mut(&key).unwrap();
+        if let Some((_, decision)) = view.composer.approval.take() {
+            let _ = decision.send(allow);
+            self.nav.thread_mut(key).activity = Activity::Running;
+            cx.notify();
+            return;
+        }
         if !view.composer.waiting || view.example.is_none() {
             return;
         }
@@ -186,15 +205,18 @@ impl Workspace {
             return;
         }
         let model = draft.model.read(cx).value();
-        let model = if model.trim().is_empty() {
-            "Provider default"
-        } else {
-            model.trim()
+        let thread = self.nav.thread_at(key);
+        let prompt = Prompt {
+            directory: self.nav.current().project().unwrap().path.clone(),
+            session: thread.session_id.clone(),
+            provider: thread.provider,
+            text: text.to_string(),
+            model: (!model.trim().is_empty()).then(|| model.trim().to_owned()),
+            effort: draft.reasoning.to_ascii_lowercase(),
         };
+        let model = prompt.model.as_deref().unwrap_or("Provider default");
         let mut settings = model.to_string();
-        if self.transcripts[&key].example.is_some()
-            || self.nav.thread_at(key).provider == ProviderKind::Codex
-        {
+        if self.transcripts[&key].example.is_some() || thread.provider == ProviderKind::Codex {
             settings.push_str(&format!(" · {}", draft.reasoning));
         }
         draft.input.update(cx, |input, cx| {
@@ -209,38 +231,124 @@ impl Workspace {
             }],
             cx,
         );
-        let reply = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = this.update(cx, |this, cx| this.finish(key, false, cx));
-        });
-        self.transcripts.get_mut(&key).unwrap().composer.reply = Some(reply);
-    }
-
-    fn finish(&mut self, key: ThreadKey, stopped: bool, cx: &mut Context<Self>) {
-        if self
-            .transcripts
-            .get_mut(&key)
-            .unwrap()
-            .composer
-            .reply
-            .take()
-            .is_none()
-        {
+        if self.transcripts[&key].example.is_some() {
+            self.append_entries(
+                key,
+                vec![Entry::Assistant {
+                    detail: "Example".into(),
+                    markdown: "This preview stays local. Close it to send a real prompt.".into(),
+                }],
+                cx,
+            );
             return;
         }
-        let text = if stopped {
-            "Response stopped."
-        } else {
-            "Prompt received locally. No files were read and no commands were run."
-        };
-        self.append_entries(
-            key,
-            vec![Entry::Assistant {
-                detail: "Simulation".into(),
-                markdown: text.into(),
-            }],
-            cx,
-        );
+        self.nav.thread_mut(key).activity = Activity::Running;
+        let saved = self.store.checkpoint(self.snapshot());
+        let Turn { mut events, stop } = self.agents.start(prompt, saved);
+        let reply = cx.spawn_in(w, async move |this, cx| {
+            while let Some(first) = events.recv().await {
+                let mut batch = vec![first];
+                if matches!(batch[0], Event::Text(_)) {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(32))
+                        .await;
+                    while batch.len() < 128 {
+                        let Ok(next) = events.try_recv() else { break };
+                        batch.push(next);
+                    }
+                }
+                if this
+                    .update_in(cx, |this, w, cx| this.receive(key, batch, w, cx))
+                    .unwrap_or(true)
+                {
+                    return;
+                }
+            }
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.receive(
+                    key,
+                    vec![Event::Finished(Err("Provider disconnected".into()))],
+                    w,
+                    cx,
+                )
+            });
+        });
+        let composer = &mut self.transcripts.get_mut(&key).unwrap().composer;
+        composer.stop = Some(stop);
+        composer.reply = Some(reply);
+    }
+
+    fn receive(
+        &mut self,
+        key: ThreadKey,
+        batch: Vec<Event>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let view = self.transcripts.get_mut(&key).unwrap();
+        let thread = self.nav.thread_mut(key);
+        let before = thread.entries.len();
+        let mut done = false;
+        for event in batch {
+            match event {
+                Event::Connected(id) => thread.session_id = Some(id),
+                Event::Text(text) => match thread.entries.last_mut() {
+                    Some(Entry::Assistant { markdown, .. }) => markdown.push_str(&text),
+                    _ => thread.entries.push(Entry::Assistant {
+                        detail: String::new(),
+                        markdown: text,
+                    }),
+                },
+                Event::Tool {
+                    summary,
+                    output,
+                    exit,
+                } => thread.entries.push(Entry::Tool {
+                    summary,
+                    detail: "Tool".into(),
+                    output,
+                    exit_code: exit,
+                }),
+                Event::Approval(description, decision) => {
+                    view.composer.approval = Some((description, decision));
+                    thread.activity = Activity::Waiting;
+                }
+                Event::Finished(result) => {
+                    done = true;
+                    view.composer.approval = None;
+                    view.composer.stop = None;
+                    view.composer.reply = None;
+                    thread.activity = match result {
+                        Ok(()) => Activity::Completed,
+                        Err(error) => {
+                            thread.entries.push(Entry::Assistant {
+                                detail: "Provider".into(),
+                                markdown: error,
+                            });
+                            Activity::Failed
+                        }
+                    };
+                }
+            }
+        }
+        thread.updated = SystemTime::now();
+        let added = thread.entries.len() - before;
+        view.scroller.update(cx, |s, cx| {
+            if added > 0 {
+                s.append(added, cx);
+            }
+            s.scroll_to_end(cx);
+            cx.notify();
+        });
+        if done
+            && self.nav.selected_thread().is_some_and(|(k, _)| k == key)
+            && let Some(panel) = &self.git_panel
+        {
+            panel.update(cx, |panel, cx| panel.refresh(None, w, cx));
+        }
+        self.save_session();
+        cx.notify();
+        done
     }
 
     fn pick_files(
@@ -407,10 +515,16 @@ impl Workspace {
                         }),
                 )
             });
-        let action = if running {
+        let action = if running || (waiting && view.example.is_none()) {
             Button::new("stop")
                 .label("Stop")
-                .on_click(cx.listener(move |this, _, _, cx| this.finish(key, true, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(stop) = this.transcripts.get_mut(&key).unwrap().composer.stop.take()
+                    {
+                        let _ = stop.send(());
+                    }
+                    cx.notify();
+                }))
         } else {
             Button::new("send")
                 .primary()
@@ -463,6 +577,7 @@ impl Workspace {
 
     fn approval(&self, key: ThreadKey, cx: &Context<Self>) -> Div {
         let c = &cx.theme().colors;
+        let live = self.transcripts[&key].composer.approval.as_ref();
         v_flex()
             .gap(px(8.))
             .p(px(12.))
@@ -474,13 +589,18 @@ impl Workspace {
                 h_flex()
                     .gap(px(6.))
                     .child(div().text_color(c.warning).child("◆"))
-                    .child(
-                        div()
-                            .flex_1()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Run recovery tests?"),
-                    )
-                    .child(div().text_color(c.warning).child("Codex · Example")),
+                    .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(
+                        if live.is_some() {
+                            "Allow this action?"
+                        } else {
+                            "Run recovery tests?"
+                        },
+                    ))
+                    .child(div().text_color(c.warning).child(if live.is_some() {
+                        format!("{:?}", self.nav.thread_at(key).provider)
+                    } else {
+                        "Codex · Example".into()
+                    })),
             )
             .child(
                 div()
@@ -488,17 +608,10 @@ impl Workspace {
                     .p(px(8.))
                     .bg(c.sidebar)
                     .font_family(theme::CODE)
-                    .child(
-                        TextView::markdown("approval-command", COMMAND)
-                            .selectable(true)
-                            .scrollable(false),
-                    ),
-            )
-            .child(
-                div()
-                    .font_family(theme::CODE)
-                    .text_color(c.muted_foreground)
-                    .child("~/dev/experiments/helm"),
+                    .id("approval-details")
+                    .max_h(px(120.))
+                    .overflow_y_scroll()
+                    .child(live.map_or_else(|| COMMAND.to_owned(), |(text, _)| text.clone())),
             )
             .child(
                 h_flex()

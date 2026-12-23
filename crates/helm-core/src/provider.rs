@@ -1,0 +1,35 @@
+//! Each turn owns its channels. A late event cannot enter another turn's stream.
+use crate::ProviderKind;
+use std::path::PathBuf;
+use tokio::sync::{mpsc, oneshot};
+
+pub struct Prompt {
+    pub provider: ProviderKind,
+    pub directory: PathBuf,
+    pub session: Option<String>,
+    pub model: Option<String>,
+    pub effort: String,
+    pub text: String,
+}
+
+#[derive(Debug)]
+pub enum Event {
+    Connected(String),
+    Text(String),
+    Tool {
+        summary: String,
+        output: String,
+        exit: Option<i32>,
+    },
+    Approval(String, oneshot::Sender<bool>),
+    Finished(Result<(), String>),
+}
+
+pub struct Turn {
+    pub events: mpsc::Receiver<Event>,
+    pub stop: oneshot::Sender<()>,
+}
+
+pub trait Provider {
+    fn start(&self, prompt: Prompt, saved: oneshot::Receiver<bool>) -> Turn;
+}

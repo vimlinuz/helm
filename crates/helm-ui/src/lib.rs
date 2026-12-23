@@ -4,7 +4,11 @@ mod workspace;
 use gpui_kit::{component::TitleBar, *};
 use workspace::Workspace;
 
-pub fn run(session: helm_core::Session, store: Box<dyn helm_core::SessionStore>) {
+pub fn run(
+    session: helm_core::Session,
+    store: Box<dyn helm_core::SessionStore>,
+    agents: Box<dyn helm_core::provider::Provider>,
+) {
     application().with_assets(assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
         theme::init(cx);
@@ -35,7 +39,7 @@ pub fn run(session: helm_core::Session, store: Box<dyn helm_core::SessionStore>)
             cx,
             move |window, cx| {
                 window.set_window_title("Helm");
-                cx.new(|cx| Workspace::new(session, store, window, cx))
+                cx.new(|cx| Workspace::new(session, store, agents, window, cx))
             },
         )
         .detach_and_log_err(cx);

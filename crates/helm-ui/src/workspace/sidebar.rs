@@ -128,11 +128,14 @@ impl Navigation {
 
 impl Workspace {
     pub(super) fn save_session(&self) {
-        self.store.save(helm_core::Session {
+        self.store.save(self.snapshot());
+    }
+    pub(super) fn snapshot(&self) -> helm_core::Session {
+        helm_core::Session {
             spaces: self.nav.spaces.clone(),
             active: self.nav.active,
             show_times: self.nav.show_times,
-        });
+        }
     }
     pub(super) fn breadcrumb(&self) -> String {
         let current = self.nav.current();

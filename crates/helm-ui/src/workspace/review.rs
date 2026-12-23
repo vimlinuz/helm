@@ -89,7 +89,12 @@ impl Review {
         panel
     }
 
-    fn refresh(&mut self, action: Option<Action>, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn refresh(
+        &mut self,
+        action: Option<Action>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy {
             return;
         }
