@@ -7,6 +7,7 @@ pub enum ProviderKind {
     OpenCode,
 }
 
+pub mod git;
 pub mod navigation;
 
 /// Ordered transcript entries. Tool output is inert plain text.

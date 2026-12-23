@@ -1,4 +1,5 @@
 mod composer;
+mod review;
 mod sidebar;
 mod transcript;
 use crate::theme;
@@ -18,6 +19,7 @@ actions!(
     [
         ToggleSidebar,
         ToggleChanges,
+        ExpandReview,
         CloseWindow,
         NewThread,
         AddProject,
@@ -44,6 +46,8 @@ pub struct Workspace {
     focus: FocusHandle,
     sidebar: bool,
     review: bool,
+    expanded: bool,
+    git_panel: Option<Entity<review::Review>>,
     nav: Navigation,
     store: Box<dyn helm_core::SessionStore>,
     transcripts: transcript::Transcripts,
@@ -62,6 +66,8 @@ impl Workspace {
             focus,
             sidebar: true,
             review: true,
+            expanded: false,
+            git_panel: None,
             nav: Navigation::new(session, window, cx),
             store,
             transcripts: Default::default(),
@@ -78,6 +84,7 @@ impl Workspace {
 
     fn toggle_changes(&mut self, _: &ToggleChanges, _: &mut Window, cx: &mut Context<Self>) {
         self.review = !self.review;
+        self.expanded = false;
         cx.notify();
     }
 
@@ -142,6 +149,10 @@ impl Workspace {
     }
 
     fn panes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let panel = self.review_panel(window, cx);
+        if self.expanded && self.review {
+            return panel;
+        }
         let center = self.conversation(window, cx);
         h_resizable("workspace")
             .child(
@@ -163,16 +174,9 @@ impl Workspace {
                     .size(px(400.))
                     .fixed()
                     .size_range(px(260.)..px(800.))
-                    .child(side_panel(
-                        "Changes",
-                        if self.nav.current().project().is_some() {
-                            "Git review coming soon"
-                        } else {
-                            "No repository selected"
-                        },
-                        cx,
-                    )),
+                    .child(panel),
             )
+            .into_any_element()
     }
 }
 
@@ -251,6 +255,10 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SearchThreads, w, cx| this.search_threads(w, cx)))
             .on_action(cx.listener(|this, _: &CancelPanel, w, cx| this.cancel(w, cx)))
             .on_action(cx.listener(Self::toggle_changes))
+            .on_action(cx.listener(|this, _: &ExpandReview, _, cx| {
+                this.expanded = !this.expanded;
+                cx.notify();
+            }))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .size_full()
             .bg(cx.theme().background)

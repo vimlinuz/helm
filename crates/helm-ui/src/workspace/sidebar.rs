@@ -146,6 +146,7 @@ impl Workspace {
     }
 
     pub(super) fn show(&mut self, panel: Panel, w: &mut Window, cx: &mut Context<Self>) {
+        self.expanded = false;
         self.sidebar = true;
         self.nav.request += 1;
         self.nav.panel = Some(panel);
@@ -170,6 +171,7 @@ impl Workspace {
         self.show(panel, w, cx)
     }
     pub(super) fn search_threads(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.expanded = false;
         self.sidebar = true;
         self.nav.panel = None;
         self.nav.search.update(cx, |input, cx| input.focus(w, cx));

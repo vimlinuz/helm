@@ -11,11 +11,16 @@ bar to create or switch workspaces, Ctrl+O to add a directory, Ctrl+N to name
 a thread and Ctrl+Shift+F to search. Enter selects the first match. Ctrl+B
 toggles projects, Ctrl+Shift+B toggles changes, Ctrl+, opens settings and Ctrl+Q
 quits. The core navigation model uses
-append-only indices until persistence provides durable IDs. Enter sends a local
+append-only indices within a saved snapshot. Enter sends a local
 simulated prompt and Shift+Enter inserts a newline. Drafts stay with each thread.
 Use an empty thread’s example conversation to try Deny and Allow once. The
 example has a separate draft and never runs commands. File references insert
-paths only. Live providers and Git review are planned.
+paths only. Live providers are planned.
+
+The review panel uses the Git CLI on the selected repository. Refresh after
+external edits. Stage, Unstage, Commit staged and confirmed Discard affect the
+real repository, even when a simulated conversation is open. Use disposable
+repositories for testing. Source and patch previews are limited to 2 MiB.
 
 SQLite stores a versioned session snapshot in `$XDG_DATA_HOME/helm/session.sqlite3`
 (default `~/.local/share/helm/session.sqlite3`). Workspace selection, projects,
