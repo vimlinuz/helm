@@ -11,9 +11,11 @@ bar to create or switch workspaces, Ctrl+O to add a directory, Ctrl+N to name
 a thread and Ctrl+Shift+F to search. Enter selects the first match. Ctrl+B
 toggles projects, Ctrl+Shift+B toggles changes, Ctrl+, opens settings and Ctrl+Q
 quits. Closing Helm discards navigation state. The core navigation model uses
-append-only indices until persistence provides durable IDs. Empty threads offer
-a read-only example transcript. It never runs commands or writes thread history.
-Sending prompts, Git review, provider sessions and SQLite are planned.
+append-only indices until persistence provides durable IDs. Enter sends a local
+simulated prompt and Shift+Enter inserts a newline. Drafts stay with each thread.
+Use an empty thread’s example conversation to try Deny and Allow once. The
+example has a separate draft and never runs commands. File references insert
+paths only. Live providers, Git review and SQLite are planned.
 
 The first milestone is one complete conversation. Open a project, create a
 thread, send a prompt, stream a reply, then reopen the saved thread after restart.

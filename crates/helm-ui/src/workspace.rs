@@ -1,3 +1,4 @@
+mod composer;
 mod sidebar;
 mod transcript;
 use crate::theme;
@@ -133,8 +134,8 @@ impl Workspace {
         )
     }
 
-    fn panes(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let center = self.conversation(cx);
+    fn panes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let center = self.conversation(window, cx);
         h_resizable("workspace")
             .child(
                 resizable_panel()
@@ -204,7 +205,8 @@ fn side_panel(title: &'static str, empty: &'static str, cx: &App) -> impl IntoEl
         )
 }
 
-fn status_bar(nav: &Navigation, cx: &App) -> impl IntoElement {
+fn status_bar(workspace: &Workspace, cx: &App) -> impl IntoElement {
+    let nav = &workspace.nav;
     h_flex()
         .flex_shrink_0()
         .h(px(24.))
@@ -224,11 +226,11 @@ fn status_bar(nav: &Navigation, cx: &App) -> impl IntoElement {
             ),
         )
         .child(div().flex_1())
-        .child("No active session")
+        .child(workspace.session_label())
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::toggle_sidebar))
@@ -245,7 +247,27 @@ impl Render for Workspace {
             .font_family(theme::UI)
             .text_size(px(13.))
             .child(self.title_bar(cx))
-            .child(div().flex_1().min_h_0().child(self.panes(cx)))
-            .child(status_bar(&self.nav, cx))
+            .child(div().flex_1().min_h_0().child(self.panes(window, cx)))
+            .child(status_bar(self, cx))
     }
+}
+
+fn close_button(id: &'static str, cx: &App) -> Button {
+    use gpui_kit::component::button::ButtonCustomVariant;
+    let c = &cx.theme().colors;
+    Button::new(id)
+        .custom(
+            ButtonCustomVariant::new(cx)
+                .color(c.muted)
+                .foreground(c.muted_foreground)
+                .hover(c.accent)
+                .hover_foreground(c.foreground)
+                .active(c.sidebar),
+        )
+        .bg(c.muted)
+        .size(px(32.))
+        .rounded(px(5.))
+        .border_1()
+        .border_color(c.border)
+        .icon(Icon::new(IconName::Close).size(px(14.)))
 }

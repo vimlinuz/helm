@@ -144,7 +144,7 @@ mod tests {
         let first = ws.open_project("/a".into());
         ws.create_thread(first, "Fix tests");
         let prompt = crate::Entry::User {
-            time: "10:28".into(),
+            detail: "10:28".into(),
             text: "Run tests".into(),
         };
         ws.projects[first].threads[0].entries.push(prompt.clone());

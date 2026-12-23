@@ -26,4 +26,8 @@ pub fn init(cx: &mut App) {
     c.primary = rgb(0x86c7ff).into();
     c.primary_foreground = rgb(0x0a1622).into();
     c.ring = c.primary;
+    c.warning = rgb(0xffbc57).into();
+    theme.tokens.button_primary.background = c.primary.into();
+    theme.tokens.button_primary_hover.background = rgb(0xa2d4ff).into();
+    theme.tokens.button_primary_active.background = rgb(0x6eb7f7).into();
 }

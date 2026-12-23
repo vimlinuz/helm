@@ -13,11 +13,11 @@ pub mod navigation;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
     User {
-        time: String,
+        detail: String,
         text: String,
     },
     Assistant {
-        time: String,
+        detail: String,
         markdown: String,
     },
     Tool {

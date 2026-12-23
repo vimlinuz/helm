@@ -7,17 +7,23 @@ use gpui_kit::component::{
 use helm_core::{Entry, ProviderKind, navigation::Activity};
 use std::collections::{HashMap, HashSet};
 
+use composer::Composer;
 use sidebar::ThreadKey;
 pub(super) type Transcripts = HashMap<ThreadKey, TranscriptView>;
 
 pub(super) struct TranscriptView {
-    scroller: Entity<MessageScrollerState>,
+    pub(super) composer: Composer,
+    pub(super) scroller: Entity<MessageScrollerState>,
     expanded: HashSet<usize>,
-    example: Option<Vec<Entry>>,
+    pub(super) example: Option<Vec<Entry>>,
 }
 
 impl Workspace {
-    pub(super) fn conversation(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn conversation(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some((key, thread)) = self.nav.selected_thread() else {
             return v_flex()
                 .size_full()
@@ -45,10 +51,12 @@ impl Workspace {
                 )
                 .into_any_element();
         };
+        let activity = self.activity(key);
         let view = self
             .transcripts
             .entry(key)
             .or_insert_with(|| TranscriptView {
+                composer: Composer::new(key, window, cx),
                 scroller: cx.new(|cx| MessageScrollerState::new(thread.entries.len(), cx)),
                 expanded: HashSet::new(),
                 example: None,
@@ -56,13 +64,16 @@ impl Workspace {
         let preview = view.example.is_some();
         let count = view.example.as_ref().unwrap_or(&thread.entries).len();
         let scroller = view.scroller.clone();
-        let provider = match thread.provider {
+        let provider = match if preview {
+            ProviderKind::Codex
+        } else {
+            thread.provider
+        } {
             ProviderKind::Codex => "Codex",
             ProviderKind::OpenCode => "OpenCode",
         };
         let c = &cx.theme().colors;
-        let (status, color) = match thread.activity {
-            _ if preview => ("Example", c.primary),
+        let (status, color) = match activity {
             Activity::Idle => ("Idle", c.muted_foreground),
             Activity::Running => ("Running", c.primary),
             Activity::Completed => ("Completed", c.success),
@@ -101,17 +112,19 @@ impl Workspace {
             )
             .when(preview, |row| {
                 row.child(
-                    Button::new("close-example")
-                        .ghost()
-                        .compact()
-                        .icon(IconName::Close)
+                    close_button("close-example", cx)
                         .tooltip("Close example")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.transcripts.remove(&key);
+                            let view = this.transcripts.get_mut(&key).unwrap();
+                            view.example = None;
+                            view.composer.close_example();
+                            view.expanded.clear();
+                            view.scroller.update(cx, |s, cx| s.reset(0, cx));
                             cx.notify();
                         })),
                 )
             });
+        let footer = self.composer(key, cx);
         let pane = v_flex().size_full().child(header);
         if count == 0 {
             return pane
@@ -126,15 +139,17 @@ impl Workspace {
                         .child(
                             Button::new("example")
                                 .label("View example conversation")
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     let view = this.transcripts.get_mut(&key).unwrap();
                                     let entries = example();
+                                    view.composer.open_example(key, window, cx);
                                     view.scroller.update(cx, |s, cx| s.reset(entries.len(), cx));
                                     view.example = Some(entries);
                                     cx.notify();
                                 })),
                         ),
                 )
+                .child(footer)
                 .into_any_element();
         }
         let workspace = cx.entity();
@@ -150,6 +165,7 @@ impl Workspace {
                 .size_full(),
             ),
         )
+        .child(footer)
         .into_any_element()
     }
 }
@@ -168,12 +184,12 @@ fn transcript_row(
         .as_ref()
         .unwrap_or(&this.nav.thread_at(key).entries);
     let row = match &entries[i] {
-        Entry::User { time, text } => {
-            message("Developer", time, div().child(text.clone()), false, cx)
+        Entry::User { detail, text } => {
+            message("Developer", detail, div().child(text.clone()), false, cx)
         }
-        Entry::Assistant { time, markdown } => message(
+        Entry::Assistant { detail, markdown } => message(
             provider,
-            time,
+            detail,
             TextView::markdown(("reply", i), markdown.clone())
                 .selectable(true)
                 .scrollable(false)
@@ -226,7 +242,7 @@ fn transcript_row(
 
 fn message(
     author: &'static str,
-    time: &str,
+    detail: &str,
     body: impl IntoElement,
     assistant: bool,
     cx: &App,
@@ -246,7 +262,7 @@ fn message(
                         .when(assistant, |d| d.text_color(c.primary))
                         .child(author),
                 )
-                .child(time.to_owned()),
+                .child(detail.to_owned()),
         )
         .child(div().text_size(px(15.)).line_height(px(23.)).child(body))
         .into_any_element()
@@ -327,7 +343,7 @@ fn tool(
 fn example() -> Vec<Entry> {
     vec![
         Entry::User {
-            time: "10:28".into(),
+            detail: "10:28".into(),
             text: "Restore the last open thread when I reopen Helm. Keep the draft if the app closes.".into(),
         },
         Entry::Tool {
@@ -343,21 +359,25 @@ fn example() -> Vec<Entry> {
             exit_code: None,
         },
         Entry::Assistant {
-            time: "10:30".into(),
+            detail: "10:30".into(),
             markdown: "I saved the active thread and draft in **one transaction**. If either write fails, the previous session stays intact.\n\n```rust\nlet tx = conn.transaction()?;\nsave_active_thread(&tx, thread_id)?;\nsave_draft(&tx, thread_id, draft)?;\ntx.commit()?;\n```".into(),
         },
         Entry::User {
-            time: "10:31".into(),
+            detail: "10:31".into(),
             text: "Run the recovery tests and check what happens if the draft write fails.".into(),
         },
-        Entry::Tool {
+    ]
+}
+
+pub(super) fn recovery_result() -> Vec<Entry> {
+    vec![         Entry::Tool {
             summary: "Ran tests".into(),
             detail: "cargo test -p helm-db recovery".into(),
             output: "$ cargo test -p helm-db recovery\n\nrunning 3 tests\ntest recovery::restores_thread ... ok\ntest recovery::restores_draft ... ok\ntest recovery::rolls_back_failed_write ... ok\n\ntest result: ok. 3 passed, 0 failed".into(),
             exit_code: Some(0),
         },
         Entry::Assistant {
-            time: "10:32".into(),
+            detail: "10:32".into(),
             markdown: "All **3 recovery tests** passed. The rollback test forces `save_draft` to fail, reopens the database, and checks that both the original thread and its draft are still selected.".into(),
         },
     ]

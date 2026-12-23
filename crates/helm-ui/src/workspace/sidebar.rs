@@ -38,6 +38,13 @@ impl Navigation {
         Some((key, model.thread()?))
     }
 
+    pub(super) fn thread_mut(
+        &mut self,
+        (s, p, t): ThreadKey,
+    ) -> &mut helm_core::navigation::Thread {
+        &mut self.spaces[s].projects[p].threads[t]
+    }
+
     pub(super) fn thread_at(
         &self,
         (space, project, thread): ThreadKey,
@@ -296,10 +303,7 @@ impl Workspace {
                     .justify_between()
                     .child(div().flex_1().truncate().child(title))
                     .child(
-                        Button::new("dismiss")
-                            .ghost()
-                            .compact()
-                            .icon(IconName::Close)
+                        close_button("dismiss", cx)
                             .tooltip("Close (Esc)")
                             .on_click(cx.listener(|s, _, w, cx| s.cancel(w, cx))),
                     ),
@@ -470,7 +474,7 @@ impl Workspace {
             for t in hits {
                 let thread = &project.threads[t];
                 let selected = active && project.active_thread == Some(t);
-                let (mark, color) = match thread.activity {
+                let (mark, color) = match self.activity((self.nav.active, p, t)) {
                     Activity::Idle => ("○", c.muted_foreground),
                     Activity::Running => ("◌", c.primary),
                     Activity::Waiting => ("◆", c.warning),

@@ -1,0 +1,512 @@
+use super::*;
+use gpui_kit::component::{
+    Disableable,
+    input::{Input, InputEvent, InputState, Textarea, TextareaState},
+    menu::{DropdownMenu, PopupMenuItem},
+    text::TextView,
+};
+use helm_core::{Entry, ProviderKind, navigation::Activity};
+use sidebar::ThreadKey;
+use std::time::{Duration, Instant};
+
+const COMMAND: &str = "cargo test -p helm-db recovery";
+
+struct Draft {
+    input: Entity<TextareaState>,
+    model: Entity<InputState>,
+    reasoning: &'static str,
+    picker_error: bool,
+}
+
+impl Draft {
+    fn new(key: ThreadKey, window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(2, 4)
+                .submit_on_enter(true)
+                .placeholder("Ask a follow-up…")
+        });
+        cx.subscribe_in(
+            &input,
+            window,
+            move |this, source, event, w, cx| match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { shift: false, .. }
+                    if this.transcripts[&key].composer.draft.input == *source =>
+                {
+                    this.send(key, w, cx)
+                }
+                _ => {}
+            },
+        )
+        .detach();
+        Self {
+            input,
+            model: cx.new(|cx| InputState::new(window, cx).placeholder("Provider default")),
+            reasoning: "Medium",
+            picker_error: false,
+        }
+    }
+}
+
+pub(super) struct Composer {
+    draft: Draft,
+    saved: Option<Draft>,
+    waiting: bool,
+    reply: Option<Task<()>>,
+}
+
+impl Composer {
+    pub(super) fn new(key: ThreadKey, w: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        Self {
+            draft: Draft::new(key, w, cx),
+            saved: None,
+            waiting: false,
+            reply: None,
+        }
+    }
+    pub(super) fn open_example(
+        &mut self,
+        key: ThreadKey,
+        w: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.saved = Some(std::mem::replace(&mut self.draft, Draft::new(key, w, cx)));
+        self.waiting = true;
+    }
+    pub(super) fn close_example(&mut self) {
+        self.reply = None;
+        self.waiting = false;
+        if let Some(saved) = self.saved.take() {
+            self.draft = saved;
+        }
+    }
+}
+
+fn can_send(activity: Activity, text: &str) -> bool {
+    !matches!(activity, Activity::Waiting | Activity::Running) && !text.trim().is_empty()
+}
+
+impl Workspace {
+    pub(super) fn activity(&self, key: ThreadKey) -> Activity {
+        if let Some(view) = self.transcripts.get(&key) {
+            if view.composer.waiting {
+                return Activity::Waiting;
+            }
+            if view.composer.reply.is_some() {
+                return Activity::Running;
+            }
+            if view.example.is_some() {
+                return Activity::Completed;
+            }
+        }
+        self.nav.thread_at(key).activity
+    }
+    pub(super) fn session_label(&self) -> &'static str {
+        let Some((key, _)) = self.nav.selected_thread() else {
+            return "No active session";
+        };
+        match self.activity(key) {
+            Activity::Waiting => "Example · Waiting for approval",
+            Activity::Running => "Local simulation · Responding",
+            _ => "Local simulation · No provider connected",
+        }
+    }
+
+    fn append_entries(&mut self, key: ThreadKey, entries: Vec<Entry>, cx: &mut Context<Self>) {
+        let view = self.transcripts.get_mut(&key).unwrap();
+        let count = entries.len();
+        if let Some(example) = &mut view.example {
+            example.extend(entries);
+        } else {
+            let thread = self.nav.thread_mut(key);
+            thread.entries.extend(entries);
+            thread.updated = Instant::now();
+            thread.activity = Activity::Completed;
+        }
+        view.scroller.update(cx, |s, cx| {
+            s.append(count, cx);
+            s.scroll_to_end(cx);
+        });
+        cx.notify();
+    }
+
+    fn decide(&mut self, key: ThreadKey, allow: bool, cx: &mut Context<Self>) {
+        let view = self.transcripts.get_mut(&key).unwrap();
+        if !view.composer.waiting || view.example.is_none() {
+            return;
+        }
+        view.composer.waiting = false;
+        let result = if allow {
+            transcript::recovery_result()
+        } else {
+            vec![Entry::Assistant {
+                detail: "Example".into(),
+                markdown: "Permission denied. I skipped the recovery tests.".into(),
+            }]
+        };
+        self.append_entries(key, result, cx);
+    }
+
+    fn send(&mut self, key: ThreadKey, w: &mut Window, cx: &mut Context<Self>) {
+        if self.nav.selected_thread().map(|(k, _)| k) != Some(key) {
+            return;
+        }
+        let draft = &self.transcripts[&key].composer.draft;
+        let text = draft.input.read(cx).value();
+        if !can_send(self.activity(key), &text) {
+            return;
+        }
+        let model = draft.model.read(cx).value();
+        let model = if model.trim().is_empty() {
+            "Provider default"
+        } else {
+            model.trim()
+        };
+        let mut settings = model.to_string();
+        if self.transcripts[&key].example.is_some()
+            || self.nav.thread_at(key).provider == ProviderKind::Codex
+        {
+            settings.push_str(&format!(" · {}", draft.reasoning));
+        }
+        draft.input.update(cx, |input, cx| {
+            input.set_value("", w, cx);
+            input.focus(w, cx);
+        });
+        self.append_entries(
+            key,
+            vec![Entry::User {
+                detail: settings,
+                text: text.to_string(),
+            }],
+            cx,
+        );
+        let reply = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let _ = this.update(cx, |this, cx| this.finish(key, false, cx));
+        });
+        self.transcripts.get_mut(&key).unwrap().composer.reply = Some(reply);
+    }
+
+    fn finish(&mut self, key: ThreadKey, stopped: bool, cx: &mut Context<Self>) {
+        if self
+            .transcripts
+            .get_mut(&key)
+            .unwrap()
+            .composer
+            .reply
+            .take()
+            .is_none()
+        {
+            return;
+        }
+        let text = if stopped {
+            "Response stopped."
+        } else {
+            "Prompt received locally. No files were read and no commands were run."
+        };
+        self.append_entries(
+            key,
+            vec![Entry::Assistant {
+                detail: "Simulation".into(),
+                markdown: text.into(),
+            }],
+            cx,
+        );
+    }
+
+    fn pick_files(
+        &mut self,
+        key: ThreadKey,
+        mention: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(if mention {
+                "Mention files".into()
+            } else {
+                "Attach file references".into()
+            }),
+        });
+        let root = self.nav.current().project().unwrap().path.clone();
+        let input = self.transcripts[&key].composer.draft.input.clone();
+        cx.spawn_in(w, async move |this, cx| {
+            let paths = paths.await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                let draft = &mut this.transcripts.get_mut(&key).unwrap().composer.draft;
+                if draft.input != input {
+                    return;
+                }
+                draft.picker_error = false;
+                match paths {
+                    Ok(Ok(Some(paths))) => input.update(cx, |state, cx| {
+                        for path in paths {
+                            let name = path.strip_prefix(&root).unwrap_or(&path).display();
+                            let text = if mention {
+                                format!("@\"{name}\" ")
+                            } else {
+                                format!("[File: {name}] ")
+                            };
+                            state.insert(text, w, cx);
+                        }
+                    }),
+                    Ok(Ok(None)) => {}
+                    _ => draft.picker_error = true,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn composer(&self, key: ThreadKey, cx: &Context<Self>) -> Div {
+        let view = &self.transcripts[&key];
+        let draft = &view.composer.draft;
+        let activity = self.activity(key);
+        let waiting = activity == Activity::Waiting;
+        let running = activity == Activity::Running;
+        let thread = self.nav.thread_at(key);
+        let locked = view.example.is_some() || !thread.entries.is_empty();
+        let codex = view.example.is_some() || thread.provider == ProviderKind::Codex;
+        let provider = if codex { "Codex" } else { "OpenCode" };
+        let c = &cx.theme().colors;
+        let owner = cx.weak_entity();
+        let provider_picker = Button::new("provider")
+            .ghost()
+            .compact()
+            .label(provider)
+            .icon(if locked {
+                IconName::Check
+            } else {
+                IconName::ChevronDown
+            })
+            .disabled(locked)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (name, kind) in [
+                    ("Codex", ProviderKind::Codex),
+                    ("OpenCode", ProviderKind::OpenCode),
+                ] {
+                    let owner = owner.clone();
+                    menu = menu.item(PopupMenuItem::new(name).checked(name == provider).on_click(
+                        move |_, w, cx| {
+                            let _ = owner.update(cx, |this, cx| {
+                                if !this.nav.thread_at(key).entries.is_empty()
+                                    || this.transcripts[&key].example.is_some()
+                                {
+                                    return;
+                                }
+                                let thread = this.nav.thread_mut(key);
+                                if thread.provider != kind {
+                                    thread.provider = kind;
+                                    this.transcripts[&key]
+                                        .composer
+                                        .draft
+                                        .model
+                                        .update(cx, |s, cx| s.set_value("", w, cx));
+                                    cx.notify();
+                                }
+                            });
+                        },
+                    ));
+                }
+                menu
+            });
+        let owner = cx.weak_entity();
+        let reasoning = draft.reasoning;
+        let controls = h_flex()
+            .id("composer-controls")
+            .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .gap(px(4.))
+            .child(
+                Button::new("attach")
+                    .ghost()
+                    .compact()
+                    .icon(IconName::Plus)
+                    .tooltip("Attach a file or image by path")
+                    .on_click(
+                        cx.listener(move |this, _, w, cx| this.pick_files(key, false, w, cx)),
+                    ),
+            )
+            .child(
+                Button::new("mention")
+                    .ghost()
+                    .compact()
+                    .label("@")
+                    .tooltip("Mention files")
+                    .on_click(cx.listener(move |this, _, w, cx| this.pick_files(key, true, w, cx))),
+            )
+            .child(provider_picker)
+            .child(
+                div()
+                    .w(px(144.))
+                    .flex_shrink_0()
+                    .child(Input::new(&draft.model).appearance(false)),
+            )
+            .when(codex, |row| {
+                row.child(
+                    Button::new("reasoning")
+                        .ghost()
+                        .compact()
+                        .label(format!("Reasoning · {reasoning}"))
+                        .icon(IconName::ChevronDown)
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for level in ["Low", "Medium", "High"] {
+                                let owner = owner.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::new(level)
+                                        .checked(level == reasoning)
+                                        .on_click(move |_, _, cx| {
+                                            let _ = owner.update(cx, |this, cx| {
+                                                this.transcripts
+                                                    .get_mut(&key)
+                                                    .unwrap()
+                                                    .composer
+                                                    .draft
+                                                    .reasoning = level;
+                                                cx.notify();
+                                            });
+                                        }),
+                                );
+                            }
+                            menu
+                        }),
+                )
+            });
+        let action = if running {
+            Button::new("stop")
+                .label("Stop")
+                .on_click(cx.listener(move |this, _, _, cx| this.finish(key, true, cx)))
+        } else {
+            Button::new("send")
+                .primary()
+                .label("Send")
+                .icon(IconName::ArrowUp)
+                .disabled(!can_send(activity, &draft.input.read(cx).value()))
+                .tooltip(if waiting {
+                    "Decide above before sending"
+                } else {
+                    "Enter to send · Shift+Enter for a new line"
+                })
+                .on_click(cx.listener(move |this, _, w, cx| this.send(key, w, cx)))
+        };
+        v_flex()
+            .flex_shrink_0()
+            .px(px(24.))
+            .pb(px(16.))
+            .pt(px(8.))
+            .gap(px(12.))
+            .when(waiting, |d| d.child(self.approval(key, cx)))
+            .when(draft.picker_error, |d| {
+                d.child(
+                    div()
+                        .text_color(c.warning)
+                        .child("File picker unavailable. Enter a path instead."),
+                )
+            })
+            .child(
+                v_flex()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(c.muted)
+                    .child(
+                        Textarea::new(&draft.input)
+                            .appearance(false)
+                            .bordered(false),
+                    )
+                    .child(
+                        h_flex()
+                            .border_t_1()
+                            .border_color(c.border)
+                            .p(px(5.))
+                            .gap(px(6.))
+                            .child(controls)
+                            .child(action),
+                    ),
+            )
+    }
+
+    fn approval(&self, key: ThreadKey, cx: &Context<Self>) -> Div {
+        let c = &cx.theme().colors;
+        v_flex()
+            .gap(px(8.))
+            .p(px(12.))
+            .bg(c.muted)
+            .rounded(px(8.))
+            .border_1()
+            .border_color(c.warning)
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .child(div().text_color(c.warning).child("◆"))
+                    .child(
+                        div()
+                            .flex_1()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Run recovery tests?"),
+                    )
+                    .child(div().text_color(c.warning).child("Codex · Example")),
+            )
+            .child(
+                div()
+                    .rounded(px(5.))
+                    .p(px(8.))
+                    .bg(c.sidebar)
+                    .font_family(theme::CODE)
+                    .child(
+                        TextView::markdown("approval-command", COMMAND)
+                            .selectable(true)
+                            .scrollable(false),
+                    ),
+            )
+            .child(
+                div()
+                    .font_family(theme::CODE)
+                    .text_color(c.muted_foreground)
+                    .child("~/dev/experiments/helm"),
+            )
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(c.muted_foreground)
+                            .child("Decide before sending. Enter won’t approve."),
+                    )
+                    .child(
+                        Button::new("deny").label("Deny").on_click(
+                            cx.listener(move |this, _, _, cx| this.decide(key, false, cx)),
+                        ),
+                    )
+                    .child(
+                        Button::new("allow-once")
+                            .primary()
+                            .label("Allow once")
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.decide(key, true, cx)),
+                            ),
+                    ),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Activity, can_send};
+    #[test]
+    fn sending_requires_text_and_an_available_thread() {
+        assert!(!can_send(Activity::Idle, " \n "));
+        assert!(!can_send(Activity::Waiting, "approve"));
+        assert!(!can_send(Activity::Running, "next"));
+        assert!(can_send(Activity::Completed, "next"));
+        assert!(can_send(Activity::Idle, "hello"));
+    }
+}
