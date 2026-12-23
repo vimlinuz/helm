@@ -33,10 +33,12 @@ pub(super) struct Navigation {
     collapsed: HashSet<(usize, usize)>,
     search: Entity<InputState>,
     field: Entity<InputState>,
-    panel: Option<Panel>,
+    pub(super) panel: Option<Panel>,
     error: Option<String>,
     show_times: bool,
     light: bool,
+    pub(super) opencode_model: String,
+    pub(super) prefs: helm_core::ModelPreferences,
     guide: bool,
     request: usize,
     scroll: ScrollHandle,
@@ -146,6 +148,8 @@ impl Navigation {
             error: None,
             show_times: session.show_times,
             light: session.light,
+            prefs: session.picker,
+            opencode_model: session.opencode_model,
             guide: false,
             request: 0,
             scroll: ScrollHandle::new(),
@@ -179,6 +183,8 @@ impl Workspace {
             active: self.nav.active,
             show_times: self.nav.show_times,
             light: self.nav.light,
+            picker: self.nav.prefs.clone(),
+            opencode_model: self.nav.opencode_model.clone(),
         }
     }
     pub(super) fn breadcrumb(&self) -> String {
@@ -193,6 +199,7 @@ impl Workspace {
     }
 
     pub(super) fn show(&mut self, panel: Panel, w: &mut Window, cx: &mut Context<Self>) {
+        self.picker = None;
         self.expanded = false;
         self.sidebar = true;
         self.nav.request += 1;
@@ -264,6 +271,7 @@ impl Workspace {
             }
             Some(Panel::Thread(p)) => {
                 self.nav.current_mut().create_thread(p, name);
+                self.apply_model_defaults();
                 self.save_session();
                 self.nav.collapsed.remove(&(self.nav.active, p));
             }
@@ -525,6 +533,74 @@ impl Workspace {
             .any(|other| other != key && self.nav.spaces[other.0].projects[other.1].path == *path)
     }
 
+    pub(super) fn default_picker(&self, open: bool, cx: &Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+        let current = if open {
+            self.nav.opencode_model.clone()
+        } else {
+            self.nav.prefs.codex_model.clone()
+        };
+        let owner = cx.weak_entity();
+        let label = if current.is_empty() {
+            "Provider default".to_owned()
+        } else {
+            current.clone()
+        };
+        Button::new(if open {
+            "opencode-model"
+        } else {
+            "codex-model"
+        })
+        .compact()
+        .tooltip(label.clone())
+        .child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .gap(px(4.))
+                .child(div().flex_1().truncate().child(label))
+                .child(Icon::new(IconName::ChevronDown).size(px(14.))),
+        )
+        .dropdown_menu(move |mut menu, _, cx| {
+            let Some(workspace) = owner.upgrade() else {
+                return menu;
+            };
+            let health = &workspace.read(cx).health[usize::from(open)];
+            menu = menu.scrollable(true).max_h(px(340.));
+            let ids = health
+                .iter()
+                .flat_map(|h| &h.models)
+                .filter(|m| !m.disabled)
+                .map(|model| model.id.as_str());
+            for id in std::iter::once("").chain(ids) {
+                let owner = owner.clone();
+                let label = if id.is_empty() {
+                    "Provider default"
+                } else {
+                    id
+                };
+                let value = id.to_owned();
+                menu = menu.item(
+                    PopupMenuItem::new(label.to_owned())
+                        .checked(current == id)
+                        .on_click(move |_, _, cx| {
+                            let _ = owner.update(cx, |this, cx| {
+                                if open {
+                                    this.nav.opencode_model.clone_from(&value);
+                                } else {
+                                    this.nav.prefs.codex_model.clone_from(&value);
+                                    this.nav.prefs.codex_effort = None;
+                                }
+                                this.save_session();
+                                cx.notify();
+                            });
+                        }),
+                );
+            }
+            menu
+        })
+    }
+
     fn panel(&self, panel: Panel, cx: &Context<Self>) -> impl IntoElement {
         let title = match panel {
             Panel::Project => "Add project".into(),
@@ -617,32 +693,7 @@ impl Workspace {
                     })
                     .on_click(cx.listener(|s, _, _, cx| s.toggle_theme(cx))),
             );
-            for (name, health) in ["Codex", "OpenCode"].into_iter().zip(&self.health) {
-                let version = health
-                    .as_ref()
-                    .and_then(|h| h.version.as_deref())
-                    .unwrap_or_default();
-                let status = health.as_ref().map_or("Checking…", |h| h.status);
-                content = content.child(
-                    v_flex().child(format!("{name} {version}")).child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(if health.as_ref().is_some_and(|h| h.ready) {
-                                cx.theme().success
-                            } else {
-                                cx.theme().muted_foreground
-                            })
-                            .child(status),
-                    ),
-                );
-            }
             return content
-                .child(
-                    Button::new("refresh-providers")
-                        .compact()
-                        .label("Refresh providers")
-                        .on_click(cx.listener(|s, _, _, cx| s.refresh_health(cx))),
-                )
                 .child(
                     Button::new("times")
                         .compact()

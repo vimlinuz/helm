@@ -175,6 +175,33 @@ mod tests {
     use helm_core::{Entry, ProviderKind, navigation::Workspace};
 
     #[test]
+    fn big_pickle_defaults_only_when_no_preference_was_saved() -> Result<()> {
+        let mut session = Session::default();
+        assert_eq!(session.opencode_model, "opencode/big-pickle");
+        let ws = &mut session.spaces[0];
+        ws.open_project("/test".into());
+        ws.create_thread(0, "Existing");
+        let thread = &mut ws.projects[0].threads[0];
+        thread.provider = ProviderKind::OpenCode;
+        thread.model = "fixture/existing".into();
+
+        let mut legacy = serde_json::to_value(&session)?;
+        legacy.as_object_mut().unwrap().remove("opencode_model");
+        legacy.as_object_mut().unwrap().remove("picker");
+        let restored: Session = serde_json::from_value(legacy)?;
+        assert_eq!(restored.opencode_model, "opencode/big-pickle");
+        assert_eq!(
+            restored.spaces[0].thread().unwrap().model,
+            "fixture/existing"
+        );
+
+        session.opencode_model.clear();
+        let restored: Session = serde_json::from_value(serde_json::to_value(session)?)?;
+        assert!(restored.opencode_model.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn restart_restores_last_draft_history_and_selection() -> Result<()> {
         let dir = std::env::temp_dir().join(format!("helm-session-{}", std::process::id()));
         std::fs::create_dir(&dir)?;
@@ -184,6 +211,17 @@ mod tests {
         session.spaces.push(Workspace::new("Work".into()));
         session.active = 1;
         session.light = true;
+        session.opencode_model = "fixture/new".into();
+        session
+            .picker
+            .favorites
+            .push((ProviderKind::OpenCode, "fixture/new".into()));
+        session.picker.recent.push((
+            ProviderKind::Codex,
+            "abc".into(),
+            std::time::SystemTime::now(),
+        ));
+        session.picker.remember = true;
         let ws = &mut session.spaces[1];
         ws.open_project("/test".into());
         ws.create_thread(0, "First");
@@ -209,6 +247,10 @@ mod tests {
         drop(other);
         let (restored, store) = Store::open(&path)?;
         assert!(restored.light);
+        assert_eq!(restored.opencode_model, "fixture/new");
+        assert_eq!(restored.picker.favorites[0].1, "fixture/new");
+        assert_eq!(restored.picker.recent[0].1, "abc");
+        assert!(restored.picker.remember);
         let thread = restored.spaces[restored.active].thread().unwrap();
         assert_eq!(thread.draft, "draft 39\nλ");
         assert_eq!(thread.provider, ProviderKind::OpenCode);

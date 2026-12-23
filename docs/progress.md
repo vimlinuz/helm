@@ -19,8 +19,16 @@ verified step into main and push before the next step. Use isolated test data.
 Codex streamed the expected reply and created the requested file. OpenCode
 rejected a model listed by its CLI as unsupported. Its HTTP catalog can be empty
 during startup, so Helm now waits for a matching enabled model before sending.
-This guard is covered by a fixture. A successful live OpenCode edit remains
-unverified. Never automatically repeat a live test. Each run sends a potentially billable
+A second check reached GitHub Copilot, which rejected the enabled default
+with HTTP 400 and `model_not_supported`. The CLI catalog alone cannot establish
+account access. Helm now passes the resolved model explicitly, supports a
+saved choice for new OpenCode threads, and identifies rejected models.
+Local fixtures cover session creation, model changes on resume and failure
+messages. Copilot also rejected an explicit GPT-6 Luna request. A separate
+OpenCode test with `opencode/big-pickle` passed in a disposable Git repository.
+Helm received the streamed confirmation and verified the exact file contents.
+
+Never automatically repeat a live test. Each run sends a potentially billable
 request. Stay within the user’s approved request budget.
 
 The ignored test is in crates/helm-provider/tests/live.rs. Select codex or

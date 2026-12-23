@@ -26,15 +26,26 @@ Your desktop needs to include the Nix profile's share directory in
 1. Install and authenticate the provider CLI you want to use. Make sure the
    desktop session can find `codex` or `opencode` on its PATH.
 2. Open Settings with Ctrl+, and refresh providers. A configured account may
-   still lack access to a particular model.
-3. Press Ctrl+O and select a trusted project directory. Press Ctrl+N to start a
-   thread, then select the provider and model. Leave the model blank to use the
-   provider default. OpenCode model IDs use `provider/model`.
+   still lack access to a particular model. In **Providers & models**,
+   choose the default provider and model for new threads. OpenCode starts
+   with `opencode/big-pickle`. **Remember last model** takes precedence over
+   those defaults when there is a recent selection.
+3. Press Ctrl+O to open a trusted project and Ctrl+N to start a thread.
+   Click the model button or press Ctrl+M. Search across providers, star
+   favorites, or open model details to copy an ID or set a default.
+   With an empty search, Left and Right switch provider lists. Up and Down
+   move through models, Enter selects and Escape cancels. Once a thread has
+   messages its provider is locked. For a custom ID, type it in the provider
+   tab and click the custom ID action. OpenCode uses `provider/model`.
+   Choose **Provider default** to delegate model selection to the CLI.
+   The free badge reflects reported zero token rates, not account eligibility.
 4. Press Enter to send or Shift+Enter for a newline. Live requests may incur
    charges and modify files. The example conversation runs locally.
 5. Review tool requests and changes. Stop interrupts the active turn. Check
    files before repeating an interrupted request. Restore prompt only copies
-   text into an empty draft.
+   text into an empty draft. If OpenCode rejects a model, choose another
+   in the composer before restoring and reviewing the prompt. Helm never
+   retries the prompt automatically.
 
 Codex uses App Server with workspace-write and on-request approvals. OpenCode
 uses its 2.5 API and its configured permission policy. Helm supports one-time

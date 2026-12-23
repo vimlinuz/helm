@@ -86,20 +86,29 @@ async fn exercise(resume: bool) {
     };
     let mut p = crate::tests::prompt();
     p.provider = ProviderKind::OpenCode;
+    p.effort = resume.then(|| "medium".into());
     p.session = resume.then(|| "s".into());
+    p.model = resume.then(|| "fixture/new".into());
     let (tx, mut events) = mpsc::channel(8);
     let (stop, cancel) = oneshot::channel();
     let task = tokio::spawn(async move { api.chat(p, &tx, cancel).await });
     if !resume {
         for body in [
             r#"{"data":null}"#,
-            r#"{"data":{"id":"test","enabled":true}}"#,
+            r#"{"data":{"id":"test","providerID":"fixture","enabled":true}}"#,
         ] {
             let (socket, _) = request(&server, "GET /api/model/default").await;
             reply(socket, body).await;
         }
+    } else {
+        let (socket, _) = request(&server, "GET /api/model").await;
+        reply(
+            socket,
+            r#"{"data":[{"id":"new","providerID":"fixture","enabled":true,"variants":[{"id":"medium"}]}]}"#,
+        )
+        .await;
     }
-    let (socket, _) = request(
+    let (socket, body) = request(
         &server,
         if resume {
             "GET /api/session/s"
@@ -113,6 +122,16 @@ async fn exercise(resume: bool) {
         r#"{"data":{"id":"s","location":{"directory":"/"}}}"#,
     )
     .await;
+    if resume {
+        let (socket, request_body) = request(&server, "POST /api/session/s/model").await;
+        assert_eq!(
+            request_body["model"],
+            json!({"providerID":"fixture","id":"new","variant":"medium"})
+        );
+        reply(socket, "{}").await;
+    } else {
+        assert_eq!(body["model"], json!({"providerID":"fixture","id":"test"}));
+    }
     let Some(Event::Connected(id, ack)) = events.recv().await else {
         panic!()
     };
@@ -164,4 +183,37 @@ async fn exercise(resume: bool) {
         stream.write_all(b"data: {\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"s\"}}\n\n").await.unwrap();
         task.await.unwrap().unwrap();
     }
+}
+
+#[test]
+fn rejected_model_names_the_choice_without_exposing_the_response() {
+    let selected = model("fixture/chat").unwrap();
+    let error = json!({
+        "message":"Request failed",
+        "response":{"body":r#"{"error":{"code":"model_not_supported","detail":"private"}}"#}
+    });
+    let message = execution_error(&error, &selected);
+    assert!(message.contains("fixture/chat"));
+    assert!(!message.contains("private"));
+    assert_eq!(
+        execution_error(&json!({"message":"Connection lost"}), &selected),
+        "Connection lost"
+    );
+}
+
+#[test]
+fn catalog_preserves_variants_and_requires_explicit_zero_rates() {
+    let mut data = json!({"providerID":"fixture","id":"test","name":"Fixture","enabled":false,
+ "variants":[{"id":"high"}],"limit":{"context":128000},"capabilities":{"tools":true,"input":["image"]}});
+    let m = catalog_model(&data).unwrap();
+    assert!(m.disabled && !m.free);
+    assert_eq!(m.context, Some(128000));
+    assert_eq!(m.efforts, ["high"]);
+    assert_eq!(m.id, "fixture/test");
+    assert!(m.details.contains("Vision"));
+    let zero = json!({"input":0,"output":0,"cache":{"read":0,"write":0}});
+    data["cost"] = json!([zero]);
+    assert!(catalog_model(&data).unwrap().free);
+    data["cost"] = json!([zero,{"input":1,"output":2}]);
+    assert!(!catalog_model(&data).unwrap().free);
 }
