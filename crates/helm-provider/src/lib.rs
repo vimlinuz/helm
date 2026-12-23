@@ -8,6 +8,8 @@ use tokio::{
     sync::{mpsc, oneshot},
 };
 
+mod codex;
+
 pub struct Agents(Runtime);
 
 impl Agents {
@@ -41,16 +43,33 @@ impl Provider for Agents {
     }
 }
 
-async fn dispatch(prompt: Prompt, _events: &Events, _cancel: oneshot::Receiver<()>) -> Result<()> {
+async fn dispatch(prompt: Prompt, events: &Events, cancel: oneshot::Receiver<()>) -> Result<()> {
     match prompt.provider {
-        ProviderKind::Codex | ProviderKind::OpenCode => Err("Provider unavailable".into()),
+        ProviderKind::Codex => codex::run(prompt, events, cancel).await,
+        ProviderKind::OpenCode => Err("Provider unavailable".into()),
     }
+}
+
+async fn emit(tx: &Events, event: Event) -> Result<()> {
+    tx.send(event).await.map_err(|_| "Window closed".to_owned())
+}
+
+async fn approve(tx: &Events, description: String) -> Result<bool> {
+    let (decision, answer) = oneshot::channel();
+    emit(tx, Event::Approval(description, decision)).await?;
+    Ok(answer.await.unwrap_or(false))
+}
+
+fn field<'a>(value: &'a serde_json::Value, key: &str) -> Result<&'a str> {
+    value[key]
+        .as_str()
+        .ok_or_else(|| format!("Missing provider field {key}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn prompt() -> Prompt {
+    pub(super) fn prompt() -> Prompt {
         Prompt {
             provider: ProviderKind::Codex,
             directory: "/".into(),
