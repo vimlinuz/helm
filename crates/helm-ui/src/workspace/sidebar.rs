@@ -639,7 +639,7 @@ impl Workspace {
                     v_flex()
                         .gap(px(4.))
                         .p(px(6.))
-                        .rounded(px(5.))
+                        .rounded(theme::CONTROL_RADIUS)
                         .bg(cx.theme().muted)
                         .child(div().truncate().child(thread.title.clone()))
                         .child(
@@ -853,7 +853,7 @@ impl Workspace {
                             .min_w_0()
                             .gap(px(6.))
                             .cursor_pointer()
-                            .rounded(px(4.))
+                            .rounded(theme::CONTROL_RADIUS)
                             .hover(|s| s.bg(c.accent))
                             .child(
                                 Icon::new(if expanded {
@@ -930,7 +930,7 @@ impl Workspace {
                         .ml(px(6.))
                         .px(px(7.))
                         .gap(px(6.))
-                        .rounded(px(5.))
+                        .rounded(theme::CONTROL_RADIUS)
                         .cursor_pointer()
                         .hover(|s| s.bg(c.accent))
                         .when(selected, |d| {

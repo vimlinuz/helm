@@ -354,6 +354,7 @@ impl Workspace {
         let mut rail = v_flex()
             .w(px(140.))
             .h_full()
+            .rounded_l(theme::SURFACE_RADIUS)
             .p(px(7.))
             .gap(px(4.))
             .border_r_1()
@@ -622,7 +623,7 @@ impl Workspace {
             .w(px(520.))
             .h(px(456.))
             .bg(c.muted)
-            .rounded(px(10.))
+            .rounded(theme::SURFACE_RADIUS)
             .overflow_hidden()
             .border_1()
             .border_color(c.border)
@@ -715,7 +716,7 @@ impl Workspace {
             .flex_shrink_0()
             .gap(px(4.))
             .px(px(5.))
-            .rounded(px(5.))
+            .rounded(theme::CONTROL_RADIUS)
             .border_1()
             .border_color(if focus {
                 c.primary
@@ -783,7 +784,7 @@ impl Workspace {
                             .text_color(c.success)
                             .bg(c.success.opacity(0.12))
                             .px(px(4.))
-                            .rounded(px(4.))
+                            .rounded(theme::BADGE_RADIUS)
                             .child("FREE"),
                     )
                 },

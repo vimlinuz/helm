@@ -591,7 +591,7 @@ impl Workspace {
             })
             .child(
                 v_flex()
-                    .rounded(px(8.))
+                    .rounded(theme::SURFACE_RADIUS)
                     .border_1()
                     .border_color(c.border)
                     .bg(c.muted)
@@ -625,7 +625,7 @@ impl Workspace {
             .gap(px(8.))
             .p(px(12.))
             .bg(c.muted)
-            .rounded(px(8.))
+            .rounded(theme::SURFACE_RADIUS)
             .border_1()
             .border_color(c.warning)
             .child(
@@ -647,7 +647,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .rounded(px(5.))
+                    .rounded(theme::CONTROL_RADIUS)
                     .p(px(8.))
                     .bg(c.sidebar)
                     .font_family(theme::CODE)

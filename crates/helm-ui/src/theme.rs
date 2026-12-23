@@ -6,6 +6,10 @@ use gpui_kit::{
 pub const UI: &str = "Inter";
 pub const CODE: &str = "JetBrains Mono";
 
+pub const BADGE_RADIUS: Pixels = px(6.);
+pub const CONTROL_RADIUS: Pixels = px(8.);
+pub const SURFACE_RADIUS: Pixels = px(12.);
+
 pub fn init(light: bool, cx: &mut App) {
     Theme::change(
         if light {
@@ -18,6 +22,8 @@ pub fn init(light: bool, cx: &mut App) {
     );
     let theme = Theme::global_mut(cx);
     crate::syntax::apply_palette(std::sync::Arc::make_mut(&mut theme.highlight_theme), light);
+    theme.radius = CONTROL_RADIUS;
+    theme.radius_lg = SURFACE_RADIUS;
     theme.font_family = UI.into();
     theme.mono_font_family = CODE.into();
     theme.mono_font_size = px(13.);

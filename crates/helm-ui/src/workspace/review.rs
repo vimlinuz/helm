@@ -449,6 +449,7 @@ impl Review {
                 .p(px(8.))
                 .gap(px(6.))
                 .bg(c.muted)
+                .rounded(theme::SURFACE_RADIUS)
                 .child(format!("Discard all unstaged edits to {:?}?", target.path))
                 .child(
                     h_flex()

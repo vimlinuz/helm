@@ -37,7 +37,7 @@ impl Workspace {
             body = body.child(
                 v_flex()
                     .gap(px(12.))
-                    .rounded(px(9.))
+                    .rounded(theme::SURFACE_RADIUS)
                     .border_1()
                     .border_color(c.border)
                     .p(px(16.))
@@ -156,7 +156,7 @@ impl Workspace {
         let c = &cx.theme().colors;
         let mut d = v_flex()
             .bg(c.muted)
-            .rounded(px(9.))
+            .rounded(theme::SURFACE_RADIUS)
             .border_1()
             .border_color(c.border)
             .p(px(14.))
