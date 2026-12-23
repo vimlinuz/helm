@@ -1,4 +1,5 @@
 //! Native Linux workspace shell.
+mod syntax;
 mod theme;
 mod workspace;
 use gpui_kit::{component::TitleBar, *};
@@ -11,6 +12,7 @@ pub fn run(
 ) {
     application().with_assets(assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
+        syntax::register_languages();
         theme::init(session.light, cx);
         workspace::bind_keys(cx);
         cx.on_window_closed(|cx, _| {

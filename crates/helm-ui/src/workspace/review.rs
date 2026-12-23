@@ -195,7 +195,7 @@ impl Review {
                     Ok(files) if files.is_empty() => Some("No text changes".into()),
                     Ok(files) => {
                         this.diff.update(cx, |d, cx| {
-                            d.set_files(files, cx);
+                            d.set_files(files.into_iter().map(crate::syntax::detect_language), cx);
                         });
                         None
                     }

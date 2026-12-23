@@ -17,6 +17,7 @@ pub fn init(light: bool, cx: &mut App) {
         cx,
     );
     let theme = Theme::global_mut(cx);
+    crate::syntax::apply_palette(std::sync::Arc::make_mut(&mut theme.highlight_theme), light);
     theme.font_family = UI.into();
     theme.mono_font_family = CODE.into();
     theme.mono_font_size = px(13.);
