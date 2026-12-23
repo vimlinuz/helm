@@ -12,6 +12,10 @@ pub enum Activity {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Thread {
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub effort: Option<String>,
     pub draft: String,
     #[serde(default)]
     pub session_id: Option<String>,
@@ -87,6 +91,8 @@ impl Workspace {
         let title = title.trim();
         p.active_thread = Some(p.threads.len());
         p.threads.push(Thread {
+            model: String::new(),
+            effort: None,
             draft: String::new(),
             session_id: None,
             provider: crate::ProviderKind::Codex,

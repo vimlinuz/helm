@@ -84,7 +84,7 @@ mod tests {
             directory: "/".into(),
             session: None,
             model: None,
-            effort: "medium".into(),
+            effort: Some("medium".into()),
             text: "test".into(),
         }
     }

@@ -15,7 +15,6 @@ const COMMAND: &str = "cargo test -p helm-db recovery";
 struct Draft {
     input: Entity<TextareaState>,
     model: Entity<InputState>,
-    reasoning: &'static str,
     picker_error: bool,
 }
 
@@ -23,6 +22,7 @@ impl Draft {
     fn new(
         key: ThreadKey,
         initial: String,
+        initial_model: String,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Self {
@@ -55,10 +55,30 @@ impl Draft {
             },
         )
         .detach();
+        let model = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(initial_model)
+                .placeholder("Provider default")
+        });
+        cx.subscribe(&model, move |this, source, event, cx| {
+            if matches!(event, InputEvent::Change)
+                && this.transcripts[&key].example.is_none()
+                && this.transcripts[&key].composer.draft.model == source
+            {
+                let thread = this.nav.thread_mut(key);
+                let value = source.read(cx).value().to_string();
+                if thread.model != value {
+                    thread.model = value;
+                    thread.effort = None;
+                    this.save_session();
+                    cx.notify();
+                }
+            }
+        })
+        .detach();
         Self {
             input,
-            model: cx.new(|cx| InputState::new(window, cx).placeholder("Provider default")),
-            reasoning: "Medium",
+            model,
             picker_error: false,
         }
     }
@@ -78,11 +98,12 @@ impl Composer {
     pub(super) fn new(
         key: ThreadKey,
         initial: String,
+        initial_model: String,
         w: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Self {
         Self {
-            draft: Draft::new(key, initial, w, cx),
+            draft: Draft::new(key, initial, initial_model, w, cx),
             saved: None,
             waiting: false,
             connected: false,
@@ -99,7 +120,7 @@ impl Composer {
     ) {
         self.saved = Some(std::mem::replace(
             &mut self.draft,
-            Draft::new(key, String::new(), w, cx),
+            Draft::new(key, String::new(), String::new(), w, cx),
         ));
         self.waiting = true;
     }
@@ -225,12 +246,12 @@ impl Workspace {
             provider: thread.provider,
             text: text.to_string(),
             model: (!model.trim().is_empty()).then(|| model.trim().to_owned()),
-            effort: draft.reasoning.to_ascii_lowercase(),
+            effort: thread.effort.clone(),
         };
         let model = prompt.model.as_deref().unwrap_or("Provider default");
         let mut settings = model.to_string();
-        if self.transcripts[&key].example.is_some() || thread.provider == ProviderKind::Codex {
-            settings.push_str(&format!(" · {}", draft.reasoning));
+        if let Some(effort) = &prompt.effort {
+            settings.push_str(&format!(" · {effort}"));
         }
         draft.input.update(cx, |input, cx| {
             input.set_value("", w, cx);
@@ -456,6 +477,8 @@ impl Workspace {
                                 let thread = this.nav.thread_mut(key);
                                 if thread.provider != kind {
                                     thread.provider = kind;
+                                    thread.model.clear();
+                                    thread.effort = None;
                                     this.save_session();
                                     this.transcripts[&key]
                                         .composer
@@ -471,7 +494,22 @@ impl Workspace {
                 menu
             });
         let owner = cx.weak_entity();
-        let reasoning = draft.reasoning;
+        let reasoning = thread.effort.clone();
+        let models = self.health[usize::from(!codex)]
+            .as_ref()
+            .map(|h| h.models.clone())
+            .unwrap_or_default();
+        let efforts = models
+            .iter()
+            .find(|m| {
+                if thread.model.is_empty() {
+                    m.default
+                } else {
+                    m.id == thread.model
+                }
+            })
+            .map(|m| m.efforts.clone())
+            .unwrap_or_else(|| vec!["low".into(), "medium".into(), "high".into()]);
         let controls = h_flex()
             .id("composer-controls")
             .flex_1()
@@ -503,28 +541,44 @@ impl Workspace {
                     .flex_shrink_0()
                     .child(Input::new(&draft.model).appearance(false)),
             )
-            .when(codex, |row| {
+            .when(view.example.is_none(), |row| {
+                let owner = cx.weak_entity();
+                let selected = thread.model.clone();
                 row.child(
-                    Button::new("reasoning")
+                    Button::new("model-list")
                         .ghost()
                         .compact()
-                        .label(format!("Reasoning · {reasoning}"))
                         .icon(IconName::ChevronDown)
+                        .tooltip("Choose a model or type a custom ID")
                         .dropdown_menu(move |mut menu, _, _| {
-                            for level in ["Low", "Medium", "High"] {
+                            menu = menu.scrollable(true).max_h(px(340.));
+                            for name in std::iter::once(String::new())
+                                .chain(models.iter().map(|m| m.id.clone()))
+                            {
                                 let owner = owner.clone();
+                                let label = if name.is_empty() {
+                                    "Provider default".to_owned()
+                                } else {
+                                    name.clone()
+                                };
                                 menu = menu.item(
-                                    PopupMenuItem::new(level)
-                                        .checked(level == reasoning)
-                                        .on_click(move |_, _, cx| {
+                                    PopupMenuItem::new(label)
+                                        .checked(name == selected)
+                                        .on_click(move |_, w, cx| {
                                             let _ = owner.update(cx, |this, cx| {
-                                                this.transcripts
-                                                    .get_mut(&key)
-                                                    .unwrap()
-                                                    .composer
-                                                    .draft
-                                                    .reasoning = level;
-                                                cx.notify();
+                                                let thread = this.nav.thread_mut(key);
+                                                if thread.model != name {
+                                                    thread.model = name.clone();
+                                                    thread.effort = None;
+                                                    this.save_session();
+                                                    cx.notify();
+                                                }
+                                                this.transcripts[&key].composer.draft.model.update(
+                                                    cx,
+                                                    |input, cx| {
+                                                        input.set_value(name.clone(), w, cx)
+                                                    },
+                                                );
                                             });
                                         }),
                                 );
@@ -532,7 +586,41 @@ impl Workspace {
                             menu
                         }),
                 )
-            });
+            })
+            .when(
+                codex && view.example.is_none() && !efforts.is_empty(),
+                |row| {
+                    row.child(
+                        Button::new("reasoning")
+                            .ghost()
+                            .compact()
+                            .label(format!(
+                                "Effort · {}",
+                                reasoning.as_deref().unwrap_or("Auto")
+                            ))
+                            .icon(IconName::ChevronDown)
+                            .dropdown_menu(move |mut menu, _, _| {
+                                for level in
+                                    std::iter::once(None).chain(efforts.iter().cloned().map(Some))
+                                {
+                                    let owner = owner.clone();
+                                    menu = menu.item(
+                                        PopupMenuItem::new(level.clone().unwrap_or("Auto".into()))
+                                            .checked(level == reasoning)
+                                            .on_click(move |_, _, cx| {
+                                                let _ = owner.update(cx, |this, cx| {
+                                                    this.nav.thread_mut(key).effort = level.clone();
+                                                    this.save_session();
+                                                    cx.notify();
+                                                });
+                                            }),
+                                    );
+                                }
+                                menu
+                            }),
+                    )
+                },
+            );
         let action = if running || (waiting && view.example.is_none()) {
             Button::new("stop")
                 .label("Stop")

@@ -39,6 +39,7 @@ pub(super) async fn check(kind: ProviderKind) -> Health {
         ),
     };
     let mut health = Health {
+        models: vec![],
         version: None,
         status: install,
         ready: false,
@@ -60,6 +61,7 @@ pub(super) async fn check(kind: ProviderKind) -> Health {
             }
         }
     };
+
     health.status = match timeout(Duration::from_secs(15), probe).await {
         Ok(Ok(true)) => {
             health.ready = true;
@@ -69,6 +71,27 @@ pub(super) async fn check(kind: ProviderKind) -> Health {
         Ok(Err(_)) => "Startup failed · check CLI configuration",
         Err(_) => "Check timed out · refresh to retry",
     };
+    let discover = async {
+        match kind {
+            ProviderKind::Codex => codex::models().await,
+            ProviderKind::OpenCode => {
+                let list = output("opencode", &["models", "--standalone"]).await?;
+                Ok(list
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| line.contains('/') && !line.contains(char::is_whitespace))
+                    .map(|line| helm_core::provider::Model {
+                        id: line.into(),
+                        efforts: vec![],
+                        default: false,
+                    })
+                    .collect())
+            }
+        }
+    };
+    if let Ok(Ok(models)) = timeout(Duration::from_secs(12), discover).await {
+        health.models = models;
+    }
     health
 }
 

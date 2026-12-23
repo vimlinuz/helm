@@ -45,6 +45,37 @@ pub(super) async fn probe() -> Result<bool> {
     Ok(response["account"].is_object() || response["requiresOpenaiAuth"] == false)
 }
 
+pub(super) async fn models() -> Result<Vec<helm_core::provider::Model>> {
+    let (_child, mut rpc) = launch(std::path::Path::new("/"))?;
+    rpc.initialize().await?;
+    let mut cursor = Value::Null;
+    let mut models = Vec::new();
+    for id in 2..=21 {
+        let page = rpc
+            .call(id, "model/list", json!({"cursor":cursor,"limit":100}))
+            .await?;
+        for item in page["data"].as_array().ok_or("Invalid model response")? {
+            if item["hidden"] == true {
+                continue;
+            }
+            models.push(helm_core::provider::Model {
+                id: field(item, "model")?.into(),
+                default: item["isDefault"] == true,
+                efforts: item["supportedReasoningEfforts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v["reasoningEffort"].as_str().map(String::from))
+                    .collect(),
+            });
+        }
+        cursor = page["nextCursor"].clone();
+        if cursor.is_null() {
+            break;
+        }
+    }
+    Ok(models)
+}
 struct Rpc<R, W> {
     input: W,
     output: Lines<BufReader<R>>,
