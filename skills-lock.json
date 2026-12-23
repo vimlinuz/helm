@@ -7,6 +7,13 @@
       "source": "vercel-labs/skills",
       "sourceType": "github"
     },
+    "git-commit": {
+      "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+      "computedHash": "90716f49501831c6c0679509b295495021eae83923d6a39035ce7c2d9cd2e8f2",
+      "skillPath": "skills/git-commit/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
+    },
     "gpui-kit": {
       "commit": "1068800799e565bd7e2dd18b28f5bbcf1f76928e",
       "computedHash": "cfa1a0f29edbcf144d3ccbd622246693516d6bf0595eb2f85f6663039cba314e",

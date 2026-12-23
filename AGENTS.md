@@ -1,0 +1,91 @@
+# Helm
+
+Helm is a Linux desktop workspace for running Codex and OpenCode against local
+projects. The repository uses Rust 2024, Cargo resolver 3 and the MIT license.
+Keep the application small and native. The Nix shell targets x86_64 Linux.
+
+## Current state
+
+The five crates compile. The binary prints its version. Core defines
+`ProviderKind` and the provider crate maps it to executable names. The desktop
+UI, provider protocols and database are planned. Check the manifests and source
+before assuming a dependency or feature exists. Update this section as features land.
+
+The first milestone is one complete conversation. Open a project, create a
+thread, send a prompt, stream a reply, then reopen the saved thread after restart.
+Use a fake provider to exercise this flow before relying on live agents.
+
+## Setup and verification
+
+Run commands from the repository root. Enter `nix develop` or prefix an
+individual command with `nix develop -c`. The shell supplies Rust, native Linux
+libraries, formatters and the Skills CLI. On a fresh checkout, run
+`skills install` inside the shell to restore the project skills.
+
+```sh
+cargo run --locked
+cargo check --workspace --locked
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+nix fmt
+nix fmt -- --ci
+```
+
+Cargo defaults to the binary. Use `--workspace` for full checks or
+`cargo test -p helm-provider` for a focused run. Run `nix flake check` after
+flake changes. Inspect the diff after formatting, including after `--ci`,
+which can rewrite files and report failure. Use `cargo run` for local launches
+because a system command named `helm` may be the Kubernetes package manager.
+
+## Crate boundaries
+
+| Crate | Owns |
+| --- | --- |
+| `crates/helm` | Entry point, runtime startup, dependency wiring and shutdown |
+| `crates/helm-core` | Domain types, commands, events, session lifecycle and interfaces |
+| `crates/helm-provider` | Codex and OpenCode process management and protocol adapters |
+| `crates/helm-db` | SQLite connections, migrations and persistence |
+| `crates/helm-ui` | GPUI views, interactions, presentation state and theme |
+
+The binary wires the libraries together. UI, provider and DB each depend on
+core. Keep core independent of its sibling crates and external protocol types.
+Prefer modules inside these crates. Share versions through
+`[workspace.dependencies]` and inherit workspace lints. Unsafe code is forbidden.
+Keep `Cargo.lock` tracked.
+
+## Design for implementation
+
+- A workspace groups projects. A project points to a local directory and can
+  have multiple threads. Each thread selects a provider and holds a history of
+  turns. A live session can end while its thread persists.
+- Keep the desktop app in one process. GPUI owns the foreground. Use Tokio for
+  background work and bounded typed channels for commands and events. Keep
+  blocking database, process and filesystem calls off the UI thread.
+- Give each active session one owner. Route messages by thread and turn ID.
+  Batch text deltas for rendering. Preserve ordering and deliver approvals,
+  errors, interruptions and completion reliably.
+- Plan for Codex App Server over stdio and OpenCode over local HTTP and SSE.
+  Verify protocol details against the installed provider version. Keep wire
+  formats inside adapters. Preserve provider approval prompts and cancellation.
+  Never log credentials or commit local session data.
+- Use SQLite for durable history. Save pending turns before dispatch. After a
+  crash, reconcile uncertain outcomes before retrying a request that could
+  repeat a tool action. Test restart and interruption with temporary databases.
+- Test provider behavior with fixtures or fake processes. Keep normal tests
+  independent of paid accounts, live agents and personal repositories.
+
+## Skills and Git
+
+- Use `skills list` to inspect local skills. Use `find-skills` for discovery,
+  `rust-best-practices` for Rust reviews and `rust-async-patterns` for Tokio.
+  Consult `gpui-kit` and `gpui-kit-design-guides` when using that library.
+  Check examples against the selected crate versions.
+- Track `skills-lock.json`. Keep downloaded skills in the ignored
+  `.agents/skills/` or `.skills/` directories.
+- Entering the shell enables `.githooks/pre-commit` when no hooks path is
+  configured. It runs treefmt and restages formatted files. It stops on partially
+  staged supported files. Preserve unrelated edits when resolving this.
+- For commits, follow `.agents/skills/git-commit/SKILL.md`. Inspect the staged
+  diff, group related changes and use Conventional Commits with an imperative
+  summary of at most 72 characters, e.g. `feat(provider): stream Codex replies`.
+  Report checks run and any limitations. Push only when requested.
