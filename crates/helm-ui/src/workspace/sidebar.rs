@@ -21,6 +21,7 @@ pub(super) enum Panel {
     Thread(usize),
     Workspaces,
     Settings,
+    Agents,
 }
 
 pub(super) struct Navigation {
@@ -43,6 +44,19 @@ pub(super) struct Navigation {
 pub(super) type ThreadKey = (usize, usize, usize);
 
 impl Navigation {
+    fn active_turns(&self) -> Vec<ThreadKey> {
+        let mut keys = vec![];
+        for (s, space) in self.spaces.iter().enumerate() {
+            for (p, project) in space.projects.iter().enumerate() {
+                for (t, thread) in project.threads.iter().enumerate() {
+                    if matches!(thread.activity, Activity::Running | Activity::Waiting) {
+                        keys.push((s, p, t));
+                    }
+                }
+            }
+        }
+        keys
+    }
     pub(super) fn selected_thread(&self) -> Option<(ThreadKey, &helm_core::navigation::Thread)> {
         let model = self.current();
         let key = (
@@ -179,7 +193,7 @@ impl Workspace {
         }
         self.nav.scroll.set_offset(Point::default());
         self.nav.error = None;
-        if panel != Panel::Settings {
+        if !matches!(panel, Panel::Settings | Panel::Agents) {
             self.nav.field.update(cx, |input, cx| {
                 input.set_value("", w, cx);
                 input.focus(w, cx)
@@ -338,6 +352,17 @@ impl Workspace {
         if self.nav.tree_busy {
             return;
         }
+        if let TreeAction::Merge(target, source) = &action
+            && self.nav.active_turns().iter().any(|&(space, project, _)| {
+                let path = &self.nav.spaces[space].projects[project].path;
+                path.starts_with(&target.directory) || path.starts_with(&source.directory)
+            })
+        {
+            self.nav.error =
+                Some("Wait for agents in both worktrees to finish before merging.".into());
+            cx.notify();
+            return;
+        }
         self.nav.tree_busy = true;
         self.nav.error = None;
         let request = self.nav.request;
@@ -462,6 +487,32 @@ impl Workspace {
         }
         rows
     }
+    pub(super) fn agents_button(&self, cx: &Context<Self>) -> Button {
+        let active = self.nav.active_turns();
+        let approvals = active
+            .iter()
+            .filter(|key| self.nav.thread_at(**key).activity == Activity::Waiting)
+            .count();
+        let label = if approvals > 0 {
+            format!("Agents · {} waiting", approvals)
+        } else {
+            format!("Agents · {}", active.len())
+        };
+        Button::new("active-turns")
+            .compact()
+            .label(label)
+            .tooltip("Running agents across all workspaces")
+            .on_click(cx.listener(|this, _, w, cx| this.show(Panel::Agents, w, cx)))
+    }
+
+    pub(super) fn project_busy(&self, key: ThreadKey) -> bool {
+        let path = &self.nav.spaces[key.0].projects[key.1].path;
+        self.nav
+            .active_turns()
+            .into_iter()
+            .any(|other| other != key && self.nav.spaces[other.0].projects[other.1].path == *path)
+    }
+
     fn panel(&self, panel: Panel, cx: &Context<Self>) -> impl IntoElement {
         let title = match panel {
             Panel::Project => "Add project".into(),
@@ -469,6 +520,7 @@ impl Workspace {
             Panel::Thread(i) => format!("New thread · {}", self.nav.current().projects[i].name()),
             Panel::Workspaces => "Workspaces".into(),
             Panel::Settings => "Settings".into(),
+            Panel::Agents => "Active agents".into(),
         };
         let mut content = v_flex()
             .gap(px(8.))
@@ -485,6 +537,63 @@ impl Workspace {
                             .on_click(cx.listener(|s, _, w, cx| s.cancel(w, cx))),
                     ),
             );
+        if panel == Panel::Agents {
+            let active = self.nav.active_turns();
+            if active.is_empty() {
+                return content.child(div().text_color(cx.theme().muted_foreground).child("No running agents. Send prompts from separate projects or worktrees to run them in parallel."));
+            }
+            for (i, key) in active.into_iter().enumerate() {
+                let thread = self.nav.thread_at(key);
+                let space = &self.nav.spaces[key.0];
+                let project = &space.projects[key.1];
+                let waiting = thread.activity == Activity::Waiting;
+                content = content.child(
+                    v_flex()
+                        .gap(px(4.))
+                        .p(px(6.))
+                        .rounded(px(5.))
+                        .bg(cx.theme().muted)
+                        .child(div().truncate().child(thread.title.clone()))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(format!("{} / {}", space.name, project.name())),
+                        )
+                        .child(
+                            div()
+                                .text_color(if waiting {
+                                    cx.theme().warning
+                                } else {
+                                    cx.theme().primary
+                                })
+                                .child(format!("{:?} · {:?}", thread.provider, thread.activity)),
+                        )
+                        .child(
+                            h_flex()
+                                .gap(px(5.))
+                                .child(
+                                    Button::new(("open-agent", i))
+                                        .compact()
+                                        .label(if waiting { "Review" } else { "Open" })
+                                        .on_click(cx.listener(move |s, _, w, cx| {
+                                            s.nav.active = key.0;
+                                            s.select_thread(key.1, key.2, w, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new(("stop-agent", i))
+                                        .compact()
+                                        .label("Stop")
+                                        .on_click(
+                                            cx.listener(move |s, _, _, cx| s.stop_agent(key, cx)),
+                                        ),
+                                ),
+                        ),
+                );
+            }
+            return content;
+        }
         if panel == Panel::Settings {
             for (name, health) in ["Codex", "OpenCode"].into_iter().zip(&self.health) {
                 let version = health

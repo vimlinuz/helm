@@ -128,3 +128,8 @@ Use Trees beside a project to open a linked checkout or create a new branch
 from its HEAD in a sibling directory. Confirm a fast-forward only after reviewing
 the source commit. Both directories must be clean. Helm leaves the branch and
 worktree on disk after the merge.
+
+Run concurrent prompts in different project directories or worktrees. The
+Agents button lists running turns and approvals across all workspaces. Open a
+turn to review a request, or stop that turn independently. Helm blocks another
+turn in the same canonical project directory until the current one finishes.
