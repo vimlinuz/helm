@@ -631,9 +631,14 @@ impl Workspace {
                     output,
                     failed,
                     exit,
+                    duration_ms,
                 } => thread.entries.push(Entry::Tool {
                     summary,
-                    detail: "Tool".into(),
+                    detail: match duration_ms {
+                        Some(ms @ 0..=999) => format!("Tool · {ms} ms"),
+                        Some(ms) => format!("Tool · {}.{:02} s", ms / 1000, ms % 1000 / 10),
+                        None => "Tool".into(),
+                    },
                     output,
                     exit_code: exit,
                     failed,

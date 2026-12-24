@@ -386,6 +386,7 @@ impl Api {
         self.post(&format!("/session/{id}/prompt"), body).await?;
         let mut sse = Sse::default();
         let mut tools = HashMap::new();
+        let mut called = HashMap::new();
         let mut streamed = std::collections::HashSet::new();
         while let Some(chunk) = timeout(Duration::from_secs(90), response.chunk())
             .await
@@ -443,7 +444,15 @@ impl Api {
                             field(data, "name")?.to_owned(),
                         );
                     }
+                    "session.tool.called" => {
+                        if let Some(start) = event["created"].as_u64() {
+                            called.insert(field(data, "id")?.to_owned(), start);
+                        }
+                    }
                     "session.tool.success" | "session.tool.failed" => {
+                        let duration_ms = called
+                            .remove(field(data, "id")?)
+                            .and_then(|start| event["created"].as_u64()?.checked_sub(start));
                         let summary = tools
                             .remove(field(data, "id")?)
                             .unwrap_or_else(|| "OpenCode tool".into());
@@ -457,6 +466,7 @@ impl Api {
                         emit(
                             tx,
                             Event::Tool {
+                                duration_ms,
                                 failed: kind == "session.tool.failed",
                                 summary,
                                 output: data["error"]["message"]

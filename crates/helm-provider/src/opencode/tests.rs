@@ -162,7 +162,8 @@ async fn exercise(resume: bool) {
         json!({"type":"session.execution.succeeded","data":{"sessionID":"other"}}),
         json!({"type":"session.text.delta","data":{"sessionID":"s","assistantMessageID":"m","ordinal":0,"delta":"hello"}}),
         json!({"type":"session.text.ended","data":{"sessionID":"s","assistantMessageID":"m","ordinal":0,"text":"hello"}}),
-        json!({"type":"session.tool.failed","data":{"sessionID":"s","id":"tool","error":{"message":"denied"}}}),
+        json!({"type":"session.tool.called","created":1000,"data":{"sessionID":"s","id":"tool"}}),
+        json!({"type":"session.tool.failed","created":2314,"data":{"sessionID":"s","id":"tool","error":{"message":"denied"}}}),
         json!({"type":"session.usage.updated","data":{"sessionID":"s","cost":0.025,"tokens":{"input":12,"output":7}}}),
         json!({"type":"permission.asked","data":{"sessionID":"s","action":"read","resources":["file"],"id":"perm"}}),
     ] {
@@ -173,7 +174,7 @@ async fn exercise(resume: bool) {
     }
     assert!(matches!(events.recv().await,Some(Event::Text(text)) if text=="hello"));
     assert!(
-        matches!(events.recv().await,Some(Event::Tool {failed:true,output,..}) if output=="denied")
+        matches!(events.recv().await,Some(Event::Tool {failed:true,output,duration_ms:Some(1314),..}) if output=="denied")
     );
     assert!(
         matches!(events.recv().await,Some(Event::Usage(u)) if u.input==12 && u.output==7 && u.cost_usd==Some(0.025))

@@ -259,6 +259,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                             emit(
                                 tx,
                                 Event::Tool {
+                                    duration_ms: item["durationMs"].as_u64(),
                                     failed,
                                     summary: field(item, "command")?.into(),
                                     output: item["aggregatedOutput"]
@@ -274,6 +275,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                             emit(
                                 tx,
                                 Event::Tool {
+                                    duration_ms: item["durationMs"].as_u64(),
                                     failed,
                                     summary: "File changes".into(),
                                     output: item["changes"].to_string(),
@@ -286,6 +288,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                             emit(
                                 tx,
                                 Event::Tool {
+                                    duration_ms: item["durationMs"].as_u64(),
                                     failed,
                                     summary: field(item, "tool")?.into(),
                                     output: item["status"].to_string(),
@@ -393,6 +396,14 @@ mod tests {
         assert!(
             matches!(events.recv().await, Some(Event::Summary(text)) if text=="First\n\nSecond")
         );
+        fake.send(json!({"method":"item/completed","params":{"threadId":"s","turnId":"t","item":{"type":"commandExecution","command":"ls","durationMs":246}}})).await.unwrap();
+        assert!(matches!(
+            events.recv().await,
+            Some(Event::Tool {
+                duration_ms: Some(246),
+                ..
+            })
+        ));
         for id in ["other", "s"] {
             fake.send(json!({"method":"item/agentMessage/delta","params":{"threadId":id,"turnId":"t","itemId":"i","delta":id}})).await.unwrap();
         }

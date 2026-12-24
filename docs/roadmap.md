@@ -78,7 +78,7 @@ Estimated difficulty — Medium
 - [x] Group consecutive tool calls
 - [x] Expand or collapse grouped tool details
 - [x] Display provider-supplied reasoning summaries (Codex)
-- [ ] Show tool execution duration
+- [x] Show tool execution duration
 - [ ] Show tokens per turn
 - [ ] Show costs per turn
 - [ ] Improve streaming indicators
