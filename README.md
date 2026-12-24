@@ -67,6 +67,15 @@ threads. Select a file from the active Git repository to preview it in Files.
 The palette shows up to 100 results from the last Git refresh. Narrow the query
 to find more matches or refresh Changes after external edits.
 
+Ctrl+K also lists available models for the selected thread, light and dark
+themes, and Git actions. Search for Git to refresh changes, stage or unstage
+the selected file, or prepare a commit in the Changes panel.
+
+Choose **Run terminal command** to run one line with `/bin/sh` in the project
+directory. The command uses a separate terminal and can modify files. Close
+its output to return to your previous shell. Each project can run one palette
+command at a time.
+
 Press Ctrl+O for the five most recently used projects in this workspace. Opening a thread also updates the list.
 
 Use the title bar’s external editor button or Ctrl+Shift+E to open the current
