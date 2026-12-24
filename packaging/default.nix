@@ -45,7 +45,7 @@ platform.buildRustPackage {
   LIBCLANG_PATH = "${pkgs.lib.getLib pkgs.llvmPackages.libclang}/lib";
   cargoBuildFlags = [
     "-p"
-    "helm"
+    "helm-desktop"
   ];
   cargoTestFlags = [ "--workspace" ];
   preCheck = ''
@@ -53,7 +53,6 @@ platform.buildRustPackage {
     mkdir -p "$HOME"
   '';
   postInstall = ''
-    mv "$out/bin/helm" "$out/bin/helm-desktop"
     wrapProgram "$out/bin/helm-desktop" \
       --suffix PATH : "${pkgs.lib.makeBinPath [ pkgs.git ]}" \
       --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath desktop}" \

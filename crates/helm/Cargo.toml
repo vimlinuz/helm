@@ -1,9 +1,11 @@
 [package]
-name = "helm"
+name = "helm-desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+description = "Native Linux desktop workspace for Codex and OpenCode"
+repository.workspace = true
 
 [lints]
 workspace = true

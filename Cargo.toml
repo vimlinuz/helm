@@ -13,7 +13,8 @@ default-members = ["crates/helm"]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-publish = false
+repository = "https://github.com/vimlinuz/helm"
+publish = true
 
 [workspace.dependencies]
 markdown = "1"
@@ -58,10 +59,10 @@ gpui-kit = { version = "1.1.0", features = [
   "tree-sitter-yaml",
   "tree-sitter-zig",
 ] }
-helm-core = { path = "crates/helm-core" }
-helm-provider = { path = "crates/helm-provider" }
-helm-db = { path = "crates/helm-db" }
-helm-ui = { path = "crates/helm-ui" }
+helm-core = { path = "crates/helm-core", version = "0.1.0" }
+helm-provider = { path = "crates/helm-provider", version = "0.1.0" }
+helm-db = { path = "crates/helm-db", version = "0.1.0" }
+helm-ui = { path = "crates/helm-ui", version = "0.1.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

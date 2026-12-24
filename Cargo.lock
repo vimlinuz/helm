@@ -3088,16 +3088,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
-name = "helm"
-version = "0.1.0"
-dependencies = [
- "helm-core",
- "helm-db",
- "helm-provider",
- "helm-ui",
-]
-
-[[package]]
 name = "helm-core"
 version = "0.1.0"
 dependencies = [
@@ -3114,6 +3104,16 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "helm-desktop"
+version = "0.1.0"
+dependencies = [
+ "helm-core",
+ "helm-db",
+ "helm-provider",
+ "helm-ui",
 ]
 
 [[package]]
