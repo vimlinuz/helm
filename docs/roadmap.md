@@ -72,7 +72,7 @@ Estimated difficulty — Medium
 - [x] Confirm retries of failed requests
 - [x] Reply to messages
 - [x] Quote selections
-- [ ] Fork directly from messages
+- [x] Fork directly from messages
 - [ ] Bookmark messages
 - [ ] Navigate the conversation timeline
 - [ ] Group consecutive tool calls

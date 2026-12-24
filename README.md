@@ -105,6 +105,10 @@ Use **Regenerate** on the latest completed response to resend the prompt in
 the current session with current settings. Confirming adds a turn and keeps
 your draft. Finish queued work first. For images, edit and reattach instead.
 
+Click the fork icon on a prompt or response to copy local history through
+that message. Review the checkpoint and optionally create a Git worktree.
+The next send starts a fresh provider session without replaying history.
+
 Choose **Reply** on your message or an agent response to add an editable
 Markdown quote above your draft. To quote only part of a message, highlight
 the text and press Ctrl+Shift+R. Nothing is sent until you submit it.

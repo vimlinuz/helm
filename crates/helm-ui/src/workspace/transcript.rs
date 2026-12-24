@@ -321,6 +321,7 @@ fn transcript_row(
                             }),
                     )
                     .child(reply_button(workspace, key, i, "You", example))
+                    .when(!example, |row| row.child(fork_button(workspace, key, i)))
                     .child(copy_message(i, text))
             },
             cx,
@@ -368,6 +369,9 @@ fn transcript_row(
                     provider,
                     view.example.is_some(),
                 ))
+                .when(view.example.is_none(), |row| {
+                    row.child(fork_button(workspace, key, i))
+                })
                 .child(copy_message(i, markdown)),
             cx,
         ),
@@ -417,6 +421,18 @@ fn transcript_row(
                 .rounded(theme::CONTROL_RADIUS)
         })
         .child(row)
+}
+
+fn fork_button(workspace: &Entity<Workspace>, key: ThreadKey, index: usize) -> Button {
+    let owner = workspace.clone();
+    Button::new(("fork-message", index))
+        .compact()
+        .ghost()
+        .icon(gpui_kit::assets::IconName::GitFork)
+        .tooltip("Fork thread through this message")
+        .on_click(move |_, w, cx| {
+            owner.update(cx, |s, cx| s.fork_dialog(key, Some(index + 1), w, cx))
+        })
 }
 
 fn reply_button(

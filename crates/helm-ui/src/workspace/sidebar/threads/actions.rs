@@ -115,7 +115,7 @@ impl Workspace {
             }
             Export(ext) => self.export_threads(keys, ext, path, w, cx),
             Delete => self.confirm_delete(keys.to_vec(), w, cx),
-            Fork => self.fork_dialog(k, w, cx),
+            Fork => self.fork_dialog(k, None, w, cx),
             Duplicate => {
                 let mut copy = t.fork(format!("{} (copy)", t.title), t.entries.len());
                 copy.draft.clone_from(&t.draft);
