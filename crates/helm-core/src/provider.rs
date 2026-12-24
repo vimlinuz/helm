@@ -19,6 +19,7 @@ pub enum Event {
     Usage(Usage),
     Connected(String, oneshot::Sender<bool>),
     Text(String),
+    Summary(String),
     Tool {
         summary: String,
         output: String,

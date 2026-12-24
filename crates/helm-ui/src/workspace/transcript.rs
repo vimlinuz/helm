@@ -299,6 +299,23 @@ fn transcript_row(
         .or(view.jump)
         == Some(i);
     let row = match &entries[i] {
+        Entry::Summary(text) => v_flex()
+            .border_l_2()
+            .border_color(cx.theme().border)
+            .pl(px(10.))
+            .text_color(cx.theme().muted_foreground)
+            .text_size(theme::scaled(13.))
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Reasoning summary"),
+            )
+            .child(
+                gpui_kit::component::label::Label::new(text.clone())
+                    .id(("summary", i))
+                    .selectable(true),
+            )
+            .into_any_element(),
         Entry::User { detail, text } => message(
             if show_times { detail } else { "" },
             div()

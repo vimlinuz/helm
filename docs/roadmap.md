@@ -77,7 +77,7 @@ Estimated difficulty — Medium
 - [x] Navigate the conversation timeline
 - [x] Group consecutive tool calls
 - [x] Expand or collapse grouped tool details
-- [ ] Display provider-supplied reasoning summaries
+- [x] Display provider-supplied reasoning summaries (Codex)
 - [ ] Show tool execution duration
 - [ ] Show tokens per turn
 - [ ] Show costs per turn

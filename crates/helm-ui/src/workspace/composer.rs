@@ -618,6 +618,7 @@ impl Workspace {
                     view.composer.connected = true;
                     thread.session_id = Some(id);
                 }
+                Event::Summary(text) => thread.entries.push(Entry::Summary(text)),
                 Event::Text(text) => match thread.entries.last_mut() {
                     Some(Entry::Assistant { markdown, .. }) => markdown.push_str(&text),
                     _ => thread.entries.push(Entry::Assistant {
