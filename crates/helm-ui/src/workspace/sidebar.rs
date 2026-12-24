@@ -168,6 +168,10 @@ impl Navigation {
             scroll: ScrollHandle::new(),
         }
     }
+    pub(super) fn spaces(&self) -> &[Model] {
+        &self.spaces
+    }
+
     pub(super) fn current(&self) -> &Model {
         &self.spaces[self.active]
     }
@@ -272,6 +276,23 @@ impl Workspace {
         w.focus(&self.focus, cx);
         cx.notify();
     }
+    pub(super) fn switch_location(
+        &mut self,
+        space: usize,
+        project: Option<usize>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.expanded = false;
+        self.nav.active = space;
+        if let Some(p) = project {
+            self.nav.current_mut().activate_project(p);
+            self.nav.collapsed.remove(&(space, p));
+        }
+        self.save_session();
+        self.cancel(w, cx);
+    }
+
     fn select_thread(&mut self, p: usize, t: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.nav.current_mut().select(p, t);
         self.save_session();
@@ -879,9 +900,7 @@ impl Workspace {
                         })
                         .when(i == self.nav.active, |b| b.icon(IconName::Check))
                         .on_click(cx.listener(move |s, _, w, cx| {
-                            s.nav.active = i;
-                            s.save_session();
-                            s.cancel(w, cx);
+                            s.switch_location(i, None, w, cx);
                         })),
                 );
             }
