@@ -40,7 +40,7 @@ Estimated difficulty — Easy
 - [x] Unread thread indicators
 - [x] Adjustable font size
 - [x] UI zoom controls
-- [ ] Recent projects menu
+- [x] Recent projects menu
 - [ ] Open a project in an external editor
 - [ ] Reveal a file in the system file manager
 - [ ] Improve empty states

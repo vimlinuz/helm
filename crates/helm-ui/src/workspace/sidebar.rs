@@ -436,7 +436,7 @@ impl Workspace {
                     Ok(TreeResult::List(list)) => this.nav.trees = list,
                     Ok(TreeResult::Open(path)) => this.switch_tree(path, w, cx),
                     Ok(TreeResult::Merged) => {
-                        this.nav.current_mut().active_project = Some(p);
+                        this.nav.current_mut().activate_project(p);
                         this.git_panel = None;
                         this.save_session();
                         this.cancel(w, cx);
@@ -879,7 +879,31 @@ impl Workspace {
                 content = content.child(self.tree_rows(p, cx));
                 ("New branch from HEAD", "Create worktree")
             }
-            Panel::Project => ("Folder path", "Open"),
+            Panel::Project => {
+                for (i, project) in self.nav.current().recent_projects().enumerate() {
+                    if i == 0 {
+                        content = content.child(
+                            div()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("Recent projects"),
+                        );
+                    }
+                    let path = project.path.clone();
+                    let label = path.display().to_string();
+                    content = content.child(
+                        Button::new(("recent-project", i))
+                            .compact()
+                            .ghost()
+                            .tooltip(label.clone())
+                            .accessibility_label(label.clone())
+                            .child(div().flex_1().min_w_0().truncate().child(label))
+                            .on_click(cx.listener(move |s, _, w, cx| {
+                                s.open_directory(path.clone(), w, cx)
+                            })),
+                    );
+                }
+                ("Folder path", "Open")
+            }
             Panel::Thread(_) => ("Thread title (optional)", "Create"),
             _ => ("New workspace name", "Create"),
         };
@@ -995,7 +1019,7 @@ impl Workspace {
                                 )
                             })
                             .on_click(cx.listener(move |s, _, w, cx| {
-                                s.nav.current_mut().active_project = Some(p);
+                                s.nav.current_mut().activate_project(p);
                                 s.save_session();
                                 let key = (s.nav.active, p);
                                 if !s.nav.collapsed.remove(&key) && active && !filtering {

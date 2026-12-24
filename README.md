@@ -60,6 +60,8 @@ In Settings (Ctrl+,), adjust **Chat font** from 12 to 24 px. Click the size to r
 
 Use **UI zoom** in Settings or Ctrl+= and Ctrl+- to scale the interface from 80% to 130%. Ctrl+0 resets zoom. Terminal cells keep their fixed size.
 
+Press Ctrl+O for the five most recently used projects in this workspace. Opening a thread also updates the list.
+
 An unread dot appears beside the thread status. Project and workspace counts
 exclude archived threads. Open a thread to mark it read, or use its context menu.
 
