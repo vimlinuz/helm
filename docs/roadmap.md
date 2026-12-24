@@ -71,7 +71,7 @@ Estimated difficulty — Medium
 - [x] Regenerate responses
 - [x] Confirm retries of failed requests
 - [x] Reply to messages
-- [ ] Quote selections
+- [x] Quote selections
 - [ ] Fork directly from messages
 - [ ] Bookmark messages
 - [ ] Navigate the conversation timeline
