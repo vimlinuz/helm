@@ -22,6 +22,7 @@ pub enum Entry {
         detail: String,
         markdown: String,
     },
+    Summary(String),
     Tool {
         summary: String,
         detail: String,

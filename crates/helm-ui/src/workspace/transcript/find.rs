@@ -22,6 +22,7 @@ fn matches(entries: &[Entry], query: &str) -> Vec<usize> {
         .filter_map(|(i, entry)| {
             let hit = match entry {
                 Entry::User { text, .. } => contains(text),
+                Entry::Summary(text) => contains(text),
                 Entry::Assistant { markdown, .. } => contains(markdown),
                 Entry::Tool {
                     summary,

@@ -250,6 +250,7 @@ fn conversation(t: &Thread, markdown: bool) -> String {
     for e in &t.entries {
         let (label, text) = match e {
             Entry::User { text, .. } => ("Developer", text),
+            Entry::Summary(text) => ("Reasoning summary", text),
             Entry::Assistant { markdown, .. } => ("Assistant", markdown),
             Entry::Tool {
                 summary, output, ..

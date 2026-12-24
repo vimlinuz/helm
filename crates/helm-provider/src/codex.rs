@@ -241,6 +241,20 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                         Some("agentMessage") if !streamed.remove(field(item, "id")?) => {
                             emit(tx, Event::Text(field(item, "text")?.into())).await?;
                         }
+                        Some("reasoning") => {
+                            let summary = item["summary"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(Value::as_str)
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .collect::<Vec<_>>()
+                                .join("\n\n");
+                            if !summary.is_empty() {
+                                emit(tx, Event::Summary(summary)).await?;
+                            }
+                        }
                         Some("commandExecution") => {
                             emit(
                                 tx,
@@ -374,6 +388,10 @@ mod tests {
         fake.send(json!({"method":"thread/tokenUsage/updated","params":{"threadId":"s","turnId":"t","tokenUsage":{"total":{"inputTokens":50,"outputTokens":4},"last":{"totalTokens":25},"modelContextWindow":100}}})).await.unwrap();
         assert!(
             matches!(events.recv().await,Some(Event::Usage(u)) if u.context==Some((25,100)) && u.cost_usd.is_none())
+        );
+        fake.send(json!({"method":"item/completed","params":{"threadId":"s","turnId":"t","item":{"type":"reasoning","content":["ignored"],"summary":[" ","First","Second"]}}})).await.unwrap();
+        assert!(
+            matches!(events.recv().await, Some(Event::Summary(text)) if text=="First\n\nSecond")
         );
         for id in ["other", "s"] {
             fake.send(json!({"method":"item/agentMessage/delta","params":{"threadId":id,"turnId":"t","itemId":"i","delta":id}})).await.unwrap();

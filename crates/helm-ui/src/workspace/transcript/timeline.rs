@@ -4,6 +4,7 @@ use gpui_kit::component::command::{Command, CommandItem, CommandState};
 fn summary(i: usize, entry: &Entry, marked: bool) -> String {
     let (role, body) = match entry {
         Entry::User { text, .. } => ("You", text),
+        Entry::Summary(text) => ("Summary", text),
         Entry::Assistant { markdown, .. } => ("Agent", markdown),
         Entry::Tool { summary, .. } => ("Tool", summary),
     };
