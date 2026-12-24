@@ -1,3 +1,4 @@
+mod reveal;
 use super::*;
 use gpui_kit::component::{
     Disableable,
@@ -450,7 +451,7 @@ impl Review {
             .on_click(cx.listener(move |this, _, _, cx| this.select(Some(i), cx)))
     }
 
-    fn actions(&self, change: &Change, cx: &Context<Self>) -> Div {
+    fn actions(&self, repo: &Repository, change: &Change, cx: &Context<Self>) -> Div {
         let staged = change.staged;
         let target = change.clone();
         let discard = target.clone();
@@ -509,6 +510,7 @@ impl Review {
                         cx.notify();
                     })),
             )
+            .child(reveal::button(repo.root.join(&change.path), cx))
             .when_some(change.path.to_str(), |row, path| {
                 row.child(
                     Clipboard::new(SharedString::from(format!("copy-diff-path-{path}")))
@@ -569,9 +571,22 @@ impl Review {
         };
         if self.files {
             let file = repo.files[i].display().to_string();
-            body = body.child(div().p(px(8.)).font_family(theme::CODE).child(file));
+            body = body.child(
+                h_flex()
+                    .p(px(8.))
+                    .gap(px(6.))
+                    .child(reveal::button(repo.root.join(&repo.files[i]), cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(theme::CODE)
+                            .child(file),
+                    ),
+            );
         } else {
-            body = body.child(self.actions(&repo.changes[i], cx));
+            body = body.child(self.actions(repo, &repo.changes[i], cx));
         }
         if let Some(notice) = &self.notice {
             return body.child(div().p(px(12.)).child(notice.clone()));

@@ -3140,6 +3140,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tree-sitter-nix",
+ "url",
  "vt100",
  "zbus 5.19.0",
 ]
