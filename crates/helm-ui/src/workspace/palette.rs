@@ -2,7 +2,33 @@ use super::*;
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use std::{cell::RefCell, rc::Rc};
 
+#[derive(Default)]
+pub(super) struct RecentCommands(Vec<String>);
+
+impl RecentCommands {
+    fn record(&mut self, label: &str) {
+        self.0.retain(|old| old != label);
+        self.0.insert(0, label.to_owned());
+        self.0.truncate(5);
+    }
+
+    fn promote(&self, commands: &mut [Entry]) {
+        let mut front = 0;
+        for label in &self.0 {
+            if let Some(offset) = commands[front..]
+                .iter()
+                .position(|entry| &entry.label == label)
+            {
+                commands[front..=front + offset].rotate_right(1);
+                commands[front].recent = true;
+                front += 1;
+            }
+        }
+    }
+}
+
 struct Entry {
+    recent: bool,
     label: String,
     search: String,
     target: Target,
@@ -22,6 +48,7 @@ enum Target {
 impl Entry {
     fn new(label: String, target: Target) -> Self {
         Self {
+            recent: false,
             search: label.to_lowercase(),
             label,
             target,
@@ -183,6 +210,8 @@ impl Workspace {
                     .map(|(label, cmd)| Entry::new(label, Target::Git(cmd))),
             );
         }
+        self.recent_commands.promote(&mut entries);
+        let command_count = entries.len();
         if let Some((key, _)) = self.nav.selected_thread() {
             entries.extend(
                 self.palette_models(key)
@@ -220,16 +249,24 @@ impl Workspace {
                     *results.borrow_mut() = Rc::new(ranked(&source, query));
                     w.refresh();
                 })
-                .items(
-                    visible
-                        .iter()
-                        .map(|&i| CommandItem::new().label(entries[i].label.clone())),
-                )
+                .items(visible.iter().map(|&i| {
+                    let entry = &entries[i];
+                    CommandItem::new().label(if entry.recent {
+                        format!("{}  ·  Recent", entry.label)
+                    } else {
+                        entry.label.clone()
+                    })
+                }))
                 .on_confirm(move |index, w, cx| {
                     let Some(&i) = visible.get(index.row) else {
                         return;
                     };
                     w.close_dialog(cx);
+                    if i < command_count {
+                        let _ = owner.update(cx, |this, _| {
+                            this.recent_commands.record(&commands[i].label)
+                        });
+                    }
                     match &commands[i].target {
                         Target::Model(key, choice) => {
                             let _ = owner.update(cx, |this, cx| {
@@ -276,6 +313,29 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Target, commands, locations, ranked, score};
+    #[test]
+    fn recent_commands_are_unique_bounded_and_context_sensitive() {
+        let mut recent = super::RecentCommands::default();
+        for label in [
+            "Zoom in",
+            "Zoom out",
+            "Reset zoom",
+            "New thread",
+            "Search threads",
+            "Open settings",
+            "Search threads",
+        ] {
+            recent.record(label);
+        }
+        let mut items = commands(false, false);
+        recent.promote(&mut items);
+        assert_eq!(items[0].label, "Search threads");
+        assert_eq!(items[1].label, "Open settings");
+        assert_eq!(items.iter().filter(|e| e.recent).count(), 4);
+        assert_eq!(items[4].label, "Add project");
+        assert!(!items.iter().any(|e| e.label == "New thread"));
+    }
+
     #[test]
     fn file_results_keep_their_paths_beyond_the_display_limit() {
         let files: Vec<_> = (0..200)
