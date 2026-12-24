@@ -1,4 +1,6 @@
 mod find;
+mod progress;
+pub(super) use progress::TurnProgress;
 mod timeline;
 use super::*;
 use gpui_kit::component::{
@@ -16,6 +18,7 @@ pub(super) type Transcripts = HashMap<ThreadKey, TranscriptView>;
 
 pub(super) struct TranscriptView {
     pub(super) composer: Composer,
+    pub(super) progress: Option<Entity<TurnProgress>>,
     pub(super) scroller: Entity<MessageScrollerState>,
     expanded: HashSet<usize>,
     find: Option<find::Find>,
@@ -104,6 +107,7 @@ impl Workspace {
             .transcripts
             .entry(key)
             .or_insert_with(|| TranscriptView {
+                progress: None,
                 composer: Composer::new(key, thread.draft.clone(), window, cx),
                 scroller: cx.new(|cx| MessageScrollerState::new(thread.entries.len(), cx)),
                 expanded: HashSet::new(),
@@ -531,6 +535,9 @@ fn transcript_row(
                 .rounded(theme::CONTROL_RADIUS)
         })
         .child(row)
+        .when(i + 1 == entries.len() && view.example.is_none(), |d| {
+            d.children(view.progress.clone())
+        })
 }
 
 fn bookmark_button(workspace: &Entity<Workspace>, key: ThreadKey, i: usize, cx: &App) -> Button {
