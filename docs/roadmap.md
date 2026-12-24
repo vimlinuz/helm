@@ -50,7 +50,7 @@ Estimated difficulty — Easy
 
 Estimated difficulty — Medium
 
-- [ ] Open the palette with Ctrl+K
+- [x] Open the palette with Ctrl+K
 - [ ] Fuzzy command search
 - [ ] Switch projects and workspaces
 - [ ] Switch threads

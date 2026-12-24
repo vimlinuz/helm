@@ -1,5 +1,6 @@
 mod composer;
 mod editor;
+mod palette;
 mod picker;
 mod review;
 mod sidebar;
@@ -20,6 +21,7 @@ use sidebar::{Navigation, Panel};
 actions!(
     helm,
     [
+        OpenPalette,
         PickModel,
         ToggleSidebar,
         ToggleTerminal,
@@ -45,6 +47,7 @@ actions!(
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("ctrl-k", OpenPalette, None),
         KeyBinding::new("ctrl-m", PickModel, None),
         KeyBinding::new("ctrl-shift-l", ToggleTheme, None),
         KeyBinding::new("ctrl-shift-a", ActiveAgents, None),
@@ -315,6 +318,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .track_focus(&self.focus)
+            .on_action(cx.listener(|s, _: &OpenPalette, w, cx| s.open_palette(w, cx)))
             .on_action(cx.listener(|s, _: &PickModel, w, cx| s.toggle_picker(w, cx)))
             .on_action(cx.listener(|s, _: &ZoomIn, _, cx| s.adjust_zoom(1, cx)))
             .on_action(cx.listener(|s, _: &ZoomOut, _, cx| s.adjust_zoom(-1, cx)))
