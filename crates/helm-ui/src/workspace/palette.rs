@@ -205,6 +205,18 @@ fn file_entry(path: &std::path::Path) -> Entry {
     )
 }
 
+fn navigate(state: &Entity<CommandState>, key: &str, ctrl: bool, w: &mut Window, cx: &mut App) {
+    let current = state.read(cx);
+    let row = current.selected_index().map_or(0, |index| index.row);
+    if let Some(next) = navigation_row(key, ctrl, row, current.matched_count()) {
+        state.update(cx, |state, cx| {
+            state.set_selected_index(Some(gpui_kit::component::IndexPath::new(next)), w, cx);
+        });
+        cx.stop_propagation();
+        w.prevent_default();
+    }
+}
+
 fn navigation_row(key: &str, ctrl: bool, row: usize, count: usize) -> Option<usize> {
     let last = count.checked_sub(1)?;
     match (key, ctrl) {
@@ -330,30 +342,21 @@ impl Workspace {
                         Target::Command(action) => focus.dispatch_action(action.as_ref(), w, cx),
                     }
                 });
-            let navigation = state.clone();
+            // The query field handles Ctrl+Home/End as actions before raw key events.
+            let first = state.clone();
+            let last = state.clone();
+            let pages = state.clone();
             let list = div()
+                .capture_action(move |_: &gpui_kit::component::input::MoveToStart, w, cx| {
+                    navigate(&first, "home", true, w, cx);
+                })
+                .capture_action(move |_: &gpui_kit::component::input::MoveToEnd, w, cx| {
+                    navigate(&last, "end", true, w, cx);
+                })
                 .capture_key_down(move |event, w, cx| {
                     let mods = event.keystroke.modifiers;
-                    if mods.alt || mods.platform || mods.shift {
-                        return;
-                    }
-                    let current = navigation.read(cx);
-                    let row = current.selected_index().map_or(0, |index| index.row);
-                    if let Some(next) = navigation_row(
-                        &event.keystroke.key,
-                        mods.control,
-                        row,
-                        current.matched_count(),
-                    ) {
-                        navigation.update(cx, |state, cx| {
-                            state.set_selected_index(
-                                Some(gpui_kit::component::IndexPath::new(next)),
-                                w,
-                                cx,
-                            );
-                        });
-                        cx.stop_propagation();
-                        w.prevent_default();
+                    if !mods.alt && !mods.platform && !mods.shift {
+                        navigate(&pages, &event.keystroke.key, mods.control, w, cx);
                     }
                 })
                 .child(list);
