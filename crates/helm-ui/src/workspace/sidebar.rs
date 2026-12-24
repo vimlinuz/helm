@@ -948,7 +948,7 @@ impl Workspace {
                     .p(px(6.))
                     .text_color(c.muted_foreground)
                     .child(if filtering {
-                        "No matching threads"
+                        "No matching threads. Try another name or clear the search."
                     } else {
                         "Add a project to start a thread."
                     }),

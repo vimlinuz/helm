@@ -336,7 +336,11 @@ impl Review {
                 count += 1;
             }
             if count == 0 {
-                list = list.child("No matching files");
+                list = list.child(if query.is_empty() {
+                    "No files in this repository"
+                } else {
+                    "No matching files"
+                });
             }
             return v_flex()
                 .when(self.expanded, |d| d.flex_1().min_h_0())
@@ -565,7 +569,7 @@ impl Review {
                 if self.files {
                     "Select a file to preview"
                 } else {
-                    "Working tree clean"
+                    "Working tree clean. Refresh after editing files outside Helm."
                 },
             ));
         };

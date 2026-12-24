@@ -27,10 +27,27 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some((key, thread)) = self.nav.selected_thread() else {
+            let has_project = self.nav.current().project().is_some();
+            let (title, hint, label, keys) = if has_project {
+                (
+                    "Start a conversation",
+                    "Choose a thread in the sidebar or create one for this project.",
+                    "New thread",
+                    "Ctrl+N",
+                )
+            } else {
+                (
+                    "Open a project",
+                    "Choose a trusted local folder to start working with an agent.",
+                    "Add project",
+                    "Ctrl+O",
+                )
+            };
             return v_flex()
                 .size_full()
                 .items_center()
                 .justify_center()
+                .p(px(20.))
                 .gap(px(10.))
                 .child(
                     Icon::default()
@@ -40,16 +57,21 @@ impl Workspace {
                 )
                 .child(
                     div()
-                        .text_size(theme::scaled(15.))
+                        .text_size(theme::scaled(17.))
                         .font_weight(FontWeight::MEDIUM)
-                        .child("No thread selected"),
+                        .child(title),
                 )
+                .child(div().text_color(cx.theme().muted_foreground).child(hint))
                 .child(
-                    h_flex()
-                        .gap(px(18.))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(shortcut("Add project", "Ctrl+O", cx))
-                        .child(shortcut("New thread", "Ctrl+N", cx)),
+                    Button::new("get-started")
+                        .child(shortcut(label, keys, cx))
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            if has_project {
+                                this.new_thread(w, cx)
+                            } else {
+                                this.show(Panel::Project, w, cx)
+                            }
+                        })),
                 )
                 .into_any_element();
         };
@@ -182,10 +204,11 @@ impl Workspace {
                         .items_center()
                         .gap(px(12.))
                         .text_color(c.muted_foreground)
-                        .child("No messages yet")
+                        .child(div().text_color(c.foreground).font_weight(FontWeight::MEDIUM).child(format!("Ask {provider} about this project")))
+                        .child("Type a prompt below. Use @ to include a file or Ctrl+M to choose a model.")
                         .child(
                             Button::new("example")
-                                .label("View example conversation")
+                                .label("Explore a sample chat offline")
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let view = this.transcripts.get_mut(&key).unwrap();
                                     let entries = example();
