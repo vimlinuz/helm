@@ -3137,6 +3137,7 @@ dependencies = [
  "helm-core",
  "markdown",
  "portable-pty",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
