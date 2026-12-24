@@ -97,6 +97,10 @@ requires a desktop notification service on the session bus.
 
 ## Compose a prompt
 
+Use **Regenerate** on the latest completed response to resend the prompt in
+the current session with current settings. Confirming adds a turn and keeps
+your draft. Finish queued work first. For images, edit and reattach instead.
+
 Click the pencil next to one of your messages to edit its text in an empty
 composer. Sending creates a new turn in the current thread and leaves the
 original exchange intact. Reattach images or files as needed.
