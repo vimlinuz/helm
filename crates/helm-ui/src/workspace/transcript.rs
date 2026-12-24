@@ -1,6 +1,7 @@
 mod find;
 use super::*;
 use gpui_kit::component::{
+    Disableable,
     clipboard::Clipboard,
     message_scroller::{MessageScroller, MessageScrollerState},
     text::{TextView, TextViewStyle},
@@ -271,8 +272,31 @@ fn transcript_row(
                 .bg(cx.theme().muted)
                 .child(text.clone()),
             false,
-            Some(text.clone()),
-            i,
+            {
+                let owner = workspace.clone();
+                let example = view.example.is_some();
+                let enabled = this.can_edit_message(key, cx);
+                h_flex()
+                    .gap(px(4.))
+                    .child(
+                        Button::new(("edit-message", i))
+                            .ghost()
+                            .compact()
+                            .icon(gpui_kit::assets::IconName::Pencil)
+                            .disabled(!enabled)
+                            .tooltip(if enabled {
+                                "Edit as a new prompt"
+                            } else {
+                                "Finish your current draft first"
+                            })
+                            .on_click(move |_, w, cx| {
+                                owner.update(cx, |this, cx| {
+                                    this.edit_message(key, i, example, w, cx)
+                                });
+                            }),
+                    )
+                    .child(copy_message(i, text))
+            },
             cx,
         ),
         Entry::Assistant { detail, markdown } => message(
@@ -291,8 +315,7 @@ fn transcript_row(
                         .tooltip("Copy code")
                 }),
             true,
-            Some(markdown.clone()),
-            i,
+            copy_message(i, markdown),
             cx,
         ),
         Entry::Tool {
@@ -343,13 +366,18 @@ fn transcript_row(
         .child(row)
 }
 
+fn copy_message(i: usize, text: &str) -> impl IntoElement {
+    Clipboard::new(("copy-message", i))
+        .value(text.to_owned())
+        .tooltip("Copy message")
+}
+
 fn message(
     author: &'static str,
     detail: &str,
     body: impl IntoElement,
     assistant: bool,
-    copy: Option<String>,
-    i: usize,
+    actions: impl IntoElement,
     cx: &App,
 ) -> AnyElement {
     let c = &cx.theme().colors;
@@ -368,13 +396,7 @@ fn message(
     if !detail.is_empty() {
         meta = meta.child(div().min_w_0().truncate().child(detail.to_owned()));
     }
-    if let Some(value) = copy {
-        meta = meta.child(
-            Clipboard::new(("copy-message", i))
-                .value(value)
-                .tooltip("Copy message"),
-        );
-    }
+    let meta = meta.child(actions);
     let column = v_flex().w_full().min_w_0().gap(px(4.));
     if assistant {
         // Keep full width for Markdown tables and scrollable code blocks.

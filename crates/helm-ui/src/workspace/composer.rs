@@ -270,6 +270,57 @@ impl Workspace {
         }
     }
 
+    pub(super) fn can_edit_message(&self, key: ThreadKey, cx: &App) -> bool {
+        let view = &self.transcripts[&key];
+        let composer = &view.composer;
+        let thread = self.nav.thread_at(key);
+        !composer.checking
+            && composer.draft.editing.is_none()
+            && composer.draft.input.read(cx).value().is_empty()
+            && (view.example.is_some()
+                || (thread.draft.is_empty() && thread.attachments.is_empty()))
+    }
+
+    pub(super) fn edit_message(
+        &mut self,
+        key: ThreadKey,
+        index: usize,
+        example: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.nav.selected_thread().map(|(k, _)| k) != Some(key)
+            || !self.can_edit_message(key, cx)
+        {
+            return;
+        }
+        let view = self.transcripts.get_mut(&key).unwrap();
+        if view.example.is_some() != example {
+            return;
+        }
+        let entries = view
+            .example
+            .as_ref()
+            .unwrap_or(&self.nav.thread_at(key).entries);
+        let Some(Entry::User { text, .. }) = entries.get(index) else {
+            return;
+        };
+        let text = text.clone();
+        let draft = &mut view.composer.draft;
+        draft.overlay = None;
+        draft.dismissed = true;
+        draft.error = None;
+        draft.input.update(cx, |input, cx| {
+            input.set_value(text.clone(), w, cx);
+            input.focus(w, cx);
+        });
+        if !example {
+            self.nav.thread_mut(key).draft = text;
+            self.save_session();
+        }
+        cx.notify();
+    }
+
     pub(super) fn restore_thread(
         &mut self,
         key: ThreadKey,
