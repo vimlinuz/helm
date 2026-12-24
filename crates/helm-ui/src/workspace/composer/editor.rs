@@ -261,7 +261,7 @@ impl Workspace {
                 .w(px(360.))
                 .p(px(6.))
                 .gap(px(3.))
-                .bg(c.sidebar)
+                .bg(c.popover)
                 .border_1()
                 .border_color(c.border)
                 .rounded(theme::SURFACE_RADIUS)
@@ -312,7 +312,6 @@ impl Workspace {
                         .gap(px(7.))
                         .px(px(7.))
                         .rounded(theme::CONTROL_RADIUS)
-                        .cursor_pointer()
                         .when(i == d.cursor, |r| r.bg(c.primary.opacity(0.16)))
                         .hover(|r| r.bg(c.accent))
                         .child(

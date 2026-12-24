@@ -101,12 +101,12 @@ impl Review {
         let rows = self.tree.rows.len();
         let mut pane = v_flex().size_full().min_h_0().child(
             div()
-                .p(px(8.))
+                .p(theme::ROW_INSET)
                 .flex_shrink_0()
                 .child(Input::new(&self.filter)),
         );
         if rows == 0 {
-            return pane.child(div().p(px(10.)).child("No matching files"));
+            return pane.child(theme::empty_state("No matching files", cx));
         }
         pane = pane.child(
             uniform_list(
@@ -167,7 +167,7 @@ impl Review {
         let content = h_flex()
             .w_full()
             .min_w_0()
-            .gap(px(5.))
+            .gap(theme::CONTROL_GAP)
             .pl(px(12. * depth.min(12) as f32))
             .when(index.is_none(), |d| {
                 d.child(
@@ -194,8 +194,13 @@ impl Review {
                 .compact()
                 .ghost()
                 .w_full()
-                .h(px(28.))
-                .when(selected, |b| b.bg(colors.primary.opacity(0.16)))
+                .h(px(26.))
+                .when(selected, |b| {
+                    b.bg(theme::row_selected(cx))
+                        .border_1()
+                        .border_color(colors.border.opacity(0.7))
+                        .font_weight(FontWeight::MEDIUM)
+                })
                 .child(content)
                 .tooltip(display.display().to_string())
                 .disabled(self.busy)

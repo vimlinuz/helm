@@ -473,18 +473,22 @@ impl Workspace {
                 "Context usage"
             };
             panel = panel.child(
-                h_flex().p(px(6.)).justify_between().child(title).child(
-                    Button::new("close-context")
-                        .compact()
-                        .ghost()
-                        .icon(IconName::Close)
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            let d = &mut s.transcripts.get_mut(&key).unwrap().composer.draft;
-                            d.overlay = None;
-                            d.preview = None;
-                            cx.notify();
-                        })),
-                ),
+                h_flex()
+                    .p(theme::ROW_INSET)
+                    .justify_between()
+                    .child(theme::section_label(title, cx))
+                    .child(
+                        Button::new("close-context")
+                            .compact()
+                            .ghost()
+                            .icon(IconName::Close)
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                let d = &mut s.transcripts.get_mut(&key).unwrap().composer.draft;
+                                d.overlay = None;
+                                d.preview = None;
+                                cx.notify();
+                            })),
+                    ),
             );
         }
         if let Some(path) = &d.preview {
@@ -586,8 +590,8 @@ impl Workspace {
                 .flex_wrap()
                 .max_h(px(145.))
                 .overflow_y_scroll()
-                .gap(px(5.))
-                .p(px(7.));
+                .gap(theme::CONTROL_GAP)
+                .p(theme::ROW_INSET);
             for (i, path) in t.attachments.iter().enumerate() {
                 let p = path.clone();
                 let name = if manage {
@@ -602,8 +606,10 @@ impl Workspace {
                     h_flex()
                         .p(px(3.))
                         .bg(c.sidebar)
+                        .border_1()
+                        .border_color(c.border.opacity(0.7))
                         .rounded(theme::CONTROL_RADIUS)
-                        .gap(px(3.))
+                        .gap(theme::CONTROL_GAP)
                         .when(is_image(path), |r| {
                             r.child(
                                 div()

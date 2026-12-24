@@ -396,8 +396,8 @@ impl Workspace {
             .w(px(140.))
             .h_full()
             .rounded_l(theme::SURFACE_RADIUS)
-            .p(px(7.))
-            .gap(px(4.))
+            .p(theme::ROW_INSET)
+            .gap(theme::CONTROL_GAP)
             .border_r_1()
             .border_color(c.border)
             .bg(c.sidebar);
@@ -417,7 +417,10 @@ impl Workspace {
                         .ghost()
                         .disabled(disabled)
                         .w_full()
-                        .when(p.tab == i, |b| b.bg(c.accent))
+                        .when(p.tab == i, |b| {
+                            b.bg(theme::row_selected(cx))
+                                .font_weight(FontWeight::MEDIUM)
+                        })
                         .tooltip(if disabled {
                             "Start a new thread to switch providers"
                         } else {
@@ -474,7 +477,7 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&p.scroll)
-            .p(px(5.));
+            .p(theme::ROW_INSET);
         let mut group = None;
         let mut targets = Vec::new();
         let mut position = 0;
@@ -489,9 +492,10 @@ impl Workspace {
                         .id(("group", i))
                         .flex_shrink_0()
                         .h(px(29.))
-                        .px(px(6.))
-                        .gap(px(5.))
+                        .px(theme::ROW_INSET)
+                        .gap(theme::CONTROL_GAP)
                         .text_size(theme::scaled(11.))
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(c.muted_foreground)
                         .when(q.is_empty(), |d| {
                             d.cursor_pointer()
@@ -514,7 +518,11 @@ impl Workspace {
                                 }))
                         })
                         .child(div().flex_1().truncate().child(row.group.to_uppercase()))
-                        .child(count.to_string()),
+                        .child(theme::badge(
+                            count.to_string(),
+                            c.muted_foreground,
+                            c.muted_foreground,
+                        )),
                 );
                 position += 1;
             }
@@ -536,12 +544,7 @@ impl Workspace {
             } else {
                 "No recent selections"
             };
-            list = list.child(
-                div()
-                    .p(px(24.))
-                    .text_color(c.muted_foreground)
-                    .child(message),
-            );
+            list = list.child(theme::empty_state(message, cx));
         }
         let kind = if p.tab == 3 {
             OpenCode
@@ -579,10 +582,10 @@ impl Workspace {
             .h_full()
             .child(
                 h_flex()
-                    .p(px(7.))
+                    .p(theme::ROW_INSET)
                     .border_b_1()
                     .border_color(c.border)
-                    .gap(px(6.))
+                    .gap(theme::CONTROL_GAP)
                     .child(Icon::new(IconName::Search).size(px(15.)))
                     .child(
                         div()
@@ -651,12 +654,15 @@ impl Workspace {
                 h_flex()
                     .border_t_1()
                     .border_color(c.border)
-                    .p(px(8.))
-                    .gap(px(6.))
+                    .p(theme::INSET)
+                    .gap(theme::CONTROL_GAP)
                     .text_size(theme::scaled(11.))
                     .text_color(c.muted_foreground)
-                    .child(div().flex_1().truncate().child(status))
-                    .child("↑↓ Move   ↵ Select"),
+                    .child(div().flex_1().min_w_0().truncate().child(status))
+                    .child(theme::keycap("↑↓", cx))
+                    .child("Move")
+                    .child(theme::keycap("↵", cx))
+                    .child("Select"),
             );
         h_flex()
             .id("picker-surface")
@@ -755,8 +761,8 @@ impl Workspace {
             .id(("model", i))
             .h(px(42.))
             .flex_shrink_0()
-            .gap(px(4.))
-            .px(px(5.))
+            .gap(theme::CONTROL_GAP)
+            .px(theme::ROW_INSET)
             .rounded(theme::CONTROL_RADIUS)
             .border_1()
             .border_color(if focus {
@@ -765,7 +771,10 @@ impl Workspace {
                 transparent_black()
             })
             .when(selected, |d| d.bg(c.primary.opacity(0.14)))
-            .hover(|d| d.bg(c.accent))
+            .when(focus && !selected, |d| d.bg(theme::row_selected(cx)))
+            .when(!selected && !focus, |d| {
+                d.hover(|d| d.bg(theme::row_hover(cx)))
+            })
             .child(
                 v_flex()
                     .id(("pick", i))
@@ -773,8 +782,7 @@ impl Workspace {
                     .flex_1()
                     .px(px(4.))
                     .when(!row.disabled, |d| {
-                        d.cursor_pointer()
-                            .on_click(cx.listener(move |s, _, w, cx| s.choose(id.clone(), w, cx)))
+                        d.on_click(cx.listener(move |s, _, w, cx| s.choose(id.clone(), w, cx)))
                     })
                     .when(row.disabled, |d| d.text_color(c.muted_foreground))
                     .child(div().truncate().child(self.name(choice)))
@@ -789,16 +797,15 @@ impl Workspace {
                     }),
             )
             .when(row.disabled, |d| {
-                d.child(
-                    div()
-                        .text_size(theme::scaled(11.))
-                        .text_color(c.warning)
-                        .child(if m.is_some_and(|m| m.disabled) {
-                            "Unavailable"
-                        } else {
-                            "Locked"
-                        }),
-                )
+                d.child(theme::badge(
+                    if m.is_some_and(|m| m.disabled) {
+                        "Unavailable"
+                    } else {
+                        "Locked"
+                    },
+                    c.warning,
+                    c.warning,
+                ))
             })
             .when(
                 !choice.1.is_empty()
@@ -810,28 +817,11 @@ impl Workspace {
                                 &self.nav.opencode_model
                             }
                             .as_str()),
-                |d| {
-                    d.child(
-                        div()
-                            .text_size(theme::scaled(11.))
-                            .text_color(c.primary)
-                            .child("Default"),
-                    )
-                },
+                |d| d.child(theme::badge("Default", c.primary, c.primary)),
             )
             .when(
                 !self.nav.prefs.hide_free && m.is_some_and(|m| m.free),
-                |d| {
-                    d.child(
-                        div()
-                            .text_size(theme::scaled(10.))
-                            .text_color(c.success)
-                            .bg(c.success.opacity(0.12))
-                            .px(px(4.))
-                            .rounded(theme::BADGE_RADIUS)
-                            .child("FREE"),
-                    )
-                },
+                |d| d.child(theme::badge("FREE", c.success, c.success)),
             )
             .when_some(
                 m.and_then(|m| m.context)
@@ -898,8 +888,10 @@ impl Workspace {
         let choice = choice.clone();
         v_flex()
             .bg(cx.theme().sidebar)
-            .p(px(8.))
-            .gap(px(4.))
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .p(theme::INSET)
+            .gap(theme::CONTROL_GAP)
             .text_size(theme::scaled(12.))
             .child(div().truncate().child(id.clone()))
             .when_some(m, |d, m| {
