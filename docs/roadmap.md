@@ -59,7 +59,7 @@ Estimated difficulty — Medium
 - [x] Run Git commands
 - [x] Run terminal commands
 - [x] Switch themes
-- [ ] Recent commands
+- [x] Recent commands
 - [ ] Shortcut hints
 - [ ] Full keyboard navigation
 
