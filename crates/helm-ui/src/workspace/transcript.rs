@@ -1,10 +1,12 @@
 mod find;
+mod progress;
+mod scrolling;
+pub(super) use progress::TurnProgress;
 mod timeline;
 use super::*;
 use gpui_kit::component::{
     Disableable,
     clipboard::Clipboard,
-    message_scroller::{MessageScroller, MessageScrollerState},
     text::{TextView, TextViewStyle},
 };
 use helm_core::{Entry, ProviderKind, navigation::Activity};
@@ -16,7 +18,9 @@ pub(super) type Transcripts = HashMap<ThreadKey, TranscriptView>;
 
 pub(super) struct TranscriptView {
     pub(super) composer: Composer,
-    pub(super) scroller: Entity<MessageScrollerState>,
+    pub(super) progress: Option<Entity<TurnProgress>>,
+    pub(super) scroller: ListState,
+    wheel: scrolling::Wheel,
     expanded: HashSet<usize>,
     find: Option<find::Find>,
     jump: Option<usize>,
@@ -104,8 +108,10 @@ impl Workspace {
             .transcripts
             .entry(key)
             .or_insert_with(|| TranscriptView {
+                progress: None,
                 composer: Composer::new(key, thread.draft.clone(), window, cx),
-                scroller: cx.new(|cx| MessageScrollerState::new(thread.entries.len(), cx)),
+                scroller: scrolling::list_state(thread.entries.len()),
+                wheel: Default::default(),
                 expanded: HashSet::new(),
                 find: None,
                 jump: None,
@@ -215,7 +221,7 @@ impl Workspace {
                             view.composer.close_example();
                             view.expanded.clear();
                             view.jump = None;
-                            view.scroller.update(cx, |s, cx| s.reset(0, cx));
+                            view.reset_scroll(0);
                             cx.notify();
                         })),
                 )
@@ -247,7 +253,7 @@ impl Workspace {
                                     let view = this.transcripts.get_mut(&key).unwrap();
                                     let entries = example();
                                     view.composer.open_example(key, window, cx);
-                                    view.scroller.update(cx, |s, cx| s.reset(entries.len(), cx));
+                                    view.reset_scroll(entries.len());
                                     view.example = Some(entries);
                                     cx.notify();
                                 })),
@@ -257,23 +263,9 @@ impl Workspace {
                 .into_any_element();
         }
         let pane = pane.children(bar);
-        let workspace = cx.entity();
-        pane.child(
-            div().flex_1().min_h_0().child(
-                MessageScroller::new(
-                    ("transcript", scroller.entity_id()),
-                    scroller,
-                    move |i, _, cx| transcript_row(&workspace, key, provider, i, cx),
-                )
-                .with_jump_button_label("Scroll to latest message")
-                .with_jump_button_renderer(|button| button.compact().label("Latest"))
-                .with_list_style(StyleRefinement::default().py_0())
-                .with_row_style(StyleRefinement::default().px(px(24.)).pb_0())
-                .size_full(),
-            ),
-        )
-        .child(footer)
-        .into_any_element()
+        pane.child(scrolling::viewport(scroller, key, provider, cx))
+            .child(footer)
+            .into_any_element()
     }
 }
 
@@ -282,6 +274,7 @@ fn transcript_row(
     key: ThreadKey,
     provider: &'static str,
     i: usize,
+    reveal: f32,
     cx: &App,
 ) -> Div {
     let this = workspace.read(cx);
@@ -427,20 +420,25 @@ fn transcript_row(
         } => {
             let open = view.expanded.contains(&i);
             let owner = workspace.clone();
-            let call = tool(i, summary, detail, output, (*exit_code, *failed), open, cx).on_click(
-                move |_, _, cx| {
-                    owner.update(cx, |this, cx| {
-                        let state = this.transcripts.get_mut(&key).unwrap();
-                        if !state.expanded.insert(i) {
-                            state.expanded.remove(&i);
-                        }
-                        state.scroller.update(cx, |s, cx| {
-                            s.remeasure_items(i..i + 1, cx);
-                        });
-                        cx.notify();
-                    })
-                },
-            );
+            let call = tool(
+                i,
+                summary,
+                detail,
+                output,
+                (*exit_code, *failed),
+                (open, reveal),
+                cx,
+            )
+            .on_click(move |_, _, cx| {
+                owner.update(cx, |this, cx| {
+                    let state = this.transcripts.get_mut(&key).unwrap();
+                    if !state.expanded.insert(i) {
+                        state.expanded.remove(&i);
+                    }
+                    state.scroller.remeasure_items(i..i + 1);
+                    cx.notify();
+                })
+            });
             let first = i == 0 || !matches!(entries[i - 1], Entry::Tool { .. });
             let last = !matches!(entries.get(i + 1), Some(Entry::Tool { .. }));
             let colors = &cx.theme().colors;
@@ -497,9 +495,7 @@ fn transcript_row(
                                             } else {
                                                 state.expanded.extend(range.clone());
                                             }
-                                            state.scroller.update(cx, |s, cx| {
-                                                s.remeasure_items(range.clone(), cx)
-                                            });
+                                            state.scroller.remeasure_items(range.clone());
                                             cx.notify();
                                         })
                                     }),
@@ -531,6 +527,9 @@ fn transcript_row(
                 .rounded(theme::CONTROL_RADIUS)
         })
         .child(row)
+        .when(i + 1 == entries.len() && view.example.is_none(), |d| {
+            d.children(view.progress.clone())
+        })
 }
 
 fn bookmark_button(workspace: &Entity<Workspace>, key: ThreadKey, i: usize, cx: &App) -> Button {
@@ -671,7 +670,7 @@ fn tool(
     detail: &str,
     output: &str,
     (code, failed): (Option<i32>, bool),
-    open: bool,
+    (open, reveal): (bool, f32),
     cx: &App,
 ) -> Stateful<Div> {
     let c = &cx.theme().colors;
@@ -721,9 +720,12 @@ fn tool(
                     .size(px(14.)),
                 ),
         )
-        .when(open, |d| {
-            d.child(
+        .when(reveal > 0., |d| {
+            d.child(gpui_kit::base::MotionReveal::new(
+                ("tool-body", i),
+                reveal,
                 v_flex()
+                    .opacity(reveal)
                     .p(px(12.))
                     .gap(px(8.))
                     .border_t_1()
@@ -736,8 +738,9 @@ fn tool(
                                 .text_color(if failed { c.danger } else { c.success })
                                 .child(format!("Exit code {n}")),
                         )
-                    }),
-            )
+                    })
+                    .into_any_element(),
+            ))
         })
 }
 

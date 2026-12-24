@@ -759,7 +759,7 @@ impl Render for Review {
         if let Some(repo) = &self.repo {
             let preview = self.preview(repo, cx);
             if self.files {
-                let split = h_resizable(if self.expanded {
+                let split = split_panels(if self.expanded {
                     "files-wide"
                 } else {
                     "files-docked"

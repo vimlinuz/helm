@@ -266,6 +266,9 @@ impl Workspace {
         let view = self.transcripts.get_mut(&key).unwrap();
         if let Some((_, decision)) = view.composer.approval.take() {
             let _ = decision.send(allow);
+            if let Some(progress) = &view.progress {
+                progress.update(cx, |p, cx| p.set_label("Working", cx));
+            }
             self.nav.thread_mut(key).activity = Activity::Running;
             cx.notify();
             return;
@@ -290,6 +293,9 @@ impl Workspace {
             && let Some(stop) = view.composer.stop.take()
         {
             view.composer.paused = true;
+            if let Some(progress) = &view.progress {
+                progress.update(cx, |p, cx| p.set_label("Stopping", cx));
+            }
             let _ = stop.send(());
             cx.notify();
         }
@@ -552,6 +558,8 @@ impl Workspace {
             images,
             read_only: t.provider == ProviderKind::Codex && item.read_only,
         };
+        self.transcripts.get_mut(&key).unwrap().progress =
+            Some(cx.new(|_| transcript::TurnProgress::new()));
         self.append_entries(
             key,
             vec![Entry::User {
@@ -675,6 +683,7 @@ impl Workspace {
                 }
                 Event::Finished(result) => {
                     done = true;
+                    view.progress = None;
                     thread.unread = offscreen;
                     view.composer.approval = None;
                     view.composer.connected = false;
@@ -692,6 +701,18 @@ impl Workspace {
                     };
                 }
             }
+        }
+        if let Some(progress) = &view.progress {
+            let label = if stopping {
+                "Stopping"
+            } else if view.composer.approval.is_some() {
+                "Waiting for approval"
+            } else if matches!(thread.entries.last(), Some(Entry::Assistant { .. })) {
+                "Responding"
+            } else {
+                "Working"
+            };
+            progress.update(cx, |p, cx| p.set_label(label, cx));
         }
         thread.updated = SystemTime::now();
         let added = thread.entries.len() - before;

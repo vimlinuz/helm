@@ -81,7 +81,7 @@ Estimated difficulty — Medium
 - [x] Show tool execution duration
 - [x] Show tokens per turn
 - [ ] Show costs per turn
-- [ ] Improve streaming indicators
+- [x] Improve streaming indicators
 - [ ] Optimize long conversations
 - [ ] Import conversations
 
