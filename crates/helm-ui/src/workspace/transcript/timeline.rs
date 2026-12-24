@@ -67,12 +67,7 @@ impl Workspace {
                         view.find = None;
                         view.jump = Some(i);
                         let expand = matches!(entry, Entry::Tool { .. }) && view.expanded.insert(i);
-                        view.scroller.update(cx, |scroller, cx| {
-                            if expand {
-                                scroller.remeasure_items(i..i + 1, cx);
-                            }
-                            scroller.scroll_to_item(i, cx);
-                        });
+                        view.jump_to(i, expand);
                         cx.notify();
                     });
                 });

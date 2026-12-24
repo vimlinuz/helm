@@ -8,13 +8,26 @@ struct DraggedPrompt {
 }
 impl Render for DraggedPrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let preview = div()
             .bg(cx.theme().muted)
+            .border_1()
+            .border_color(cx.theme().border)
             .p(px(8.))
             .rounded(theme::CONTROL_RADIUS)
             .w(px(240.))
             .truncate()
-            .child(self.text.clone())
+            .child(self.text.clone());
+        if cx.reduce_motion() {
+            preview.into_any_element()
+        } else {
+            preview
+                .with_animation(
+                    "queue-lift",
+                    Animation::new(Duration::from_millis(110)),
+                    |d, t| d.opacity(0.65 + 0.35 * t),
+                )
+                .into_any_element()
+        }
     }
 }
 

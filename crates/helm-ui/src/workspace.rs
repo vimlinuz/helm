@@ -230,7 +230,7 @@ impl Workspace {
             return panel;
         }
         let center = self.conversation(window, cx);
-        h_resizable("workspace")
+        split_panels("workspace")
             .child(
                 resizable_panel()
                     .visible(self.sidebar)
@@ -254,6 +254,42 @@ impl Workspace {
             )
             .into_any_element()
     }
+}
+
+// Keep panel geometry locked to the pointer. Ease only the divider highlight.
+fn split_panels(id: &'static str) -> gpui_kit::base::ResizablePanelGroup {
+    use gpui_kit::base::{ResizeHandleState, Transition, transition};
+    h_resizable(id).with_handle_appearance(std::rc::Rc::new(|handle, window, cx| {
+        let target = match handle.state() {
+            ResizeHandleState::Idle => 0.0_f32,
+            ResizeHandleState::Hovered => 0.45,
+            ResizeHandleState::Pressed | ResizeHandleState::Dragging => 1.,
+        };
+        let active = transition(
+            "divider-highlight",
+            target,
+            Transition::new(std::time::Duration::from_millis(135)),
+            window,
+            cx,
+        );
+        Some(
+            div()
+                .relative()
+                .flex_none()
+                .w(px(1.))
+                .h_full()
+                .bg(cx.theme().border)
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(-1.))
+                        .w(px(3.))
+                        .h_full()
+                        .bg(cx.theme().primary.opacity(active * 0.72)),
+                )
+                .into_any_element(),
+        )
+    }))
 }
 
 fn shortcut(label: &'static str, keys: &'static str, cx: &App) -> impl IntoElement {

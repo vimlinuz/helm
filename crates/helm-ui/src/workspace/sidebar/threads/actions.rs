@@ -62,8 +62,8 @@ impl Workspace {
                     Fresh => self.fresh_thread(k, cx),
                     Restore => self.restore_thread(k, w, cx),
                     Latest => {
-                        if let Some(v) = self.transcripts.get(&k) {
-                            v.scroller.update(cx, |s, cx| s.scroll_to_end(cx));
+                        if let Some(v) = self.transcripts.get_mut(&k) {
+                            v.latest(k, w, cx);
                         }
                     }
                     Changes => {

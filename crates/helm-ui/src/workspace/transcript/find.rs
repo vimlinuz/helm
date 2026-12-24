@@ -172,12 +172,7 @@ impl Workspace {
         if let Some(index) = find.current() {
             let expand =
                 matches!(entries[index], Entry::Tool { .. }) && view.expanded.insert(index);
-            view.scroller.update(cx, |s, cx| {
-                if expand {
-                    s.remeasure_items(index..index + 1, cx);
-                }
-                s.scroll_to_item(index, cx);
-            });
+            view.jump_to(index, expand);
         }
         cx.notify();
     }
@@ -213,27 +208,29 @@ impl TranscriptView {
                 first_hit = find.current();
             }
         }
-        self.scroller.update(cx, |s, cx| {
+        {
+            let s = &self.scroller;
             let follow = s.is_following_tail();
             if added > 0 {
-                s.append(added, cx);
+                let end = s.item_count();
+                s.splice(end..end, added);
                 // The previous tail loses bottom padding and can gain a group header.
                 if let Some(previous) = entries.len().checked_sub(added + 1) {
-                    s.remeasure_items(previous..previous + 1, cx);
+                    s.remeasure_items(previous..previous + 1);
                 }
             } else if let Some(last) = entries.len().checked_sub(1) {
-                s.remeasure_items(last..last + 1, cx);
+                s.remeasure_items(last..last + 1);
             }
             if let Some(i) = first_hit {
                 if matches!(entries[i], Entry::Tool { .. }) && self.expanded.insert(i) {
-                    s.remeasure_items(i..i + 1, cx);
+                    s.remeasure_items(i..i + 1);
                 }
-                s.scroll_to_item(i, cx);
+                self.jump_to(i, false);
             } else if follow && !searching {
-                s.scroll_to_end(cx);
+                s.scroll_to_end();
             }
             cx.notify();
-        });
+        }
     }
 }
 

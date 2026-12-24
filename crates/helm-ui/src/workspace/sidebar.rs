@@ -688,7 +688,7 @@ impl Workspace {
 
     fn refresh_sizes(&self, cx: &mut Context<Self>) {
         for view in self.transcripts.values() {
-            view.scroller.update(cx, |s, cx| s.remeasure(cx));
+            view.scroller.remeasure();
         }
         self.save_session();
         cx.notify();
