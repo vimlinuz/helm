@@ -632,7 +632,7 @@ impl Workspace {
                             div()
                                 .max_w(px(if manage { 260. } else { 125. }))
                                 .truncate()
-                                .text_size(px(12.))
+                                .text_size(theme::scaled(12.))
                                 .child(name),
                         )
                         .child(
@@ -664,7 +664,7 @@ impl Workspace {
                         div()
                             .flex_1()
                             .truncate()
-                            .text_size(px(11.))
+                            .text_size(theme::scaled(11.))
                             .text_color(c.muted_foreground)
                             .child("Files and folders use paths · Images send content"),
                     )

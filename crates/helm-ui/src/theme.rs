@@ -10,7 +10,18 @@ pub const BADGE_RADIUS: Pixels = px(6.);
 pub const CONTROL_RADIUS: Pixels = px(8.);
 pub const SURFACE_RADIUS: Pixels = px(12.);
 
-pub fn init(light: bool, cx: &mut App) {
+pub fn scaled(size: f32) -> Rems {
+    rems(size / 16.)
+}
+
+pub fn set_zoom(steps: i8, cx: &mut App) {
+    let scale = 1. + f32::from(steps.clamp(-2, 3)) / 10.;
+    let theme = Theme::global_mut(cx);
+    theme.font_size = px(16. * scale);
+    theme.mono_font_size = px(13. * scale);
+}
+
+pub fn init(light: bool, zoom: i8, cx: &mut App) {
     Theme::change(
         if light {
             ThemeMode::Light
@@ -20,13 +31,13 @@ pub fn init(light: bool, cx: &mut App) {
         None,
         cx,
     );
+    set_zoom(zoom, cx);
     let theme = Theme::global_mut(cx);
     crate::syntax::apply_palette(std::sync::Arc::make_mut(&mut theme.highlight_theme), light);
     theme.radius = CONTROL_RADIUS;
     theme.radius_lg = SURFACE_RADIUS;
     theme.font_family = UI.into();
     theme.mono_font_family = CODE.into();
-    theme.mono_font_size = px(13.);
     let c = &mut theme.colors;
     if light {
         c.background = rgb(0xfafbfd).into();

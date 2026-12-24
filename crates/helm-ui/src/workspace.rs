@@ -33,6 +33,9 @@ actions!(
         AddProject,
         SearchThreads,
         FindConversation,
+        ZoomIn,
+        ZoomOut,
+        ResetZoom,
         Settings,
         CancelPanel
     ]
@@ -51,6 +54,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f2", RenameThread, None),
         KeyBinding::new("ctrl-n", NewThread, None),
         KeyBinding::new("ctrl-o", AddProject, None),
+        KeyBinding::new("ctrl-=", ZoomIn, None),
+        KeyBinding::new("ctrl-+", ZoomIn, None),
+        KeyBinding::new("ctrl--", ZoomOut, None),
+        KeyBinding::new("ctrl-0", ResetZoom, None),
         KeyBinding::new("ctrl-f", FindConversation, None),
         KeyBinding::new("ctrl-shift-f", SearchThreads, None),
         KeyBinding::new("ctrl-,", Settings, None),
@@ -230,7 +237,7 @@ fn shortcut(label: &'static str, keys: &'static str, cx: &App) -> impl IntoEleme
     h_flex().gap(px(6.)).child(label).child(
         div()
             .font_family(theme::CODE)
-            .text_size(px(11.))
+            .text_size(theme::scaled(11.))
             .bg(cx.theme().muted)
             .border_1()
             .border_color(cx.theme().border)
@@ -273,7 +280,7 @@ fn status_bar(workspace: &Workspace, cx: &App) -> impl IntoElement {
         .border_t_1()
         .border_color(cx.theme().border)
         .text_color(cx.theme().muted_foreground)
-        .text_size(px(12.))
+        .text_size(theme::scaled(12.))
         .child(Icon::new(IconName::Folder).size(px(13.)))
         .child(
             div().truncate().child(
@@ -295,6 +302,9 @@ impl Render for Workspace {
         v_flex()
             .track_focus(&self.focus)
             .on_action(cx.listener(|s, _: &PickModel, w, cx| s.toggle_picker(w, cx)))
+            .on_action(cx.listener(|s, _: &ZoomIn, _, cx| s.adjust_zoom(1, cx)))
+            .on_action(cx.listener(|s, _: &ZoomOut, _, cx| s.adjust_zoom(-1, cx)))
+            .on_action(cx.listener(|s, _: &ResetZoom, _, cx| s.adjust_zoom(0, cx)))
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(|this, _: &ToggleTheme, _, cx| this.toggle_theme(cx)))
             .on_action(cx.listener(|this, _: &ActiveAgents, w, cx| this.show(Panel::Agents, w, cx)))
@@ -328,7 +338,7 @@ impl Render for Workspace {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .font_family(theme::UI)
-            .text_size(px(13.))
+            .text_size(theme::scaled(13.))
             .child(self.title_bar(cx))
             .child(div().flex_1().min_h_0().child(self.panes(window, cx)))
             .when_some(self.terminal_panel(window, cx), |root, panel| {

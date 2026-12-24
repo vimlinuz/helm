@@ -212,6 +212,7 @@ mod tests {
         session.active = 1;
         session.light = true;
         session.font_delta = 3;
+        session.zoom_steps = 2;
         session.opencode_model = "fixture/new".into();
         session
             .picker
@@ -260,6 +261,7 @@ mod tests {
         let (restored, store) = Store::open(&path)?;
         assert!(restored.light);
         assert_eq!(restored.font_delta, 3);
+        assert_eq!(restored.zoom_steps, 2);
         assert_eq!(restored.opencode_model, "fixture/new");
         assert_eq!(restored.picker.favorites[0].1, "fixture/new");
         assert_eq!(restored.picker.recent[0].1, "abc");

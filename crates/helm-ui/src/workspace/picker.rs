@@ -450,7 +450,7 @@ impl Workspace {
                         .h(px(29.))
                         .px(px(6.))
                         .gap(px(5.))
-                        .text_size(px(11.))
+                        .text_size(theme::scaled(11.))
                         .text_color(c.muted_foreground)
                         .when(q.is_empty(), |d| {
                             d.cursor_pointer()
@@ -612,7 +612,7 @@ impl Workspace {
                     .border_color(c.border)
                     .p(px(8.))
                     .gap(px(6.))
-                    .text_size(px(11.))
+                    .text_size(theme::scaled(11.))
                     .text_color(c.muted_foreground)
                     .child(div().flex_1().truncate().child(status))
                     .child("↑↓ Move   ↵ Select"),
@@ -741,20 +741,23 @@ impl Workspace {
                         d.child(
                             div()
                                 .truncate()
-                                .text_size(px(11.))
+                                .text_size(theme::scaled(11.))
                                 .text_color(c.muted_foreground)
                                 .child(sub),
                         )
                     }),
             )
             .when(row.disabled, |d| {
-                d.child(div().text_size(px(11.)).text_color(c.warning).child(
-                    if m.is_some_and(|m| m.disabled) {
-                        "Unavailable"
-                    } else {
-                        "Locked"
-                    },
-                ))
+                d.child(
+                    div()
+                        .text_size(theme::scaled(11.))
+                        .text_color(c.warning)
+                        .child(if m.is_some_and(|m| m.disabled) {
+                            "Unavailable"
+                        } else {
+                            "Locked"
+                        }),
+                )
             })
             .when(
                 !choice.1.is_empty()
@@ -769,7 +772,7 @@ impl Workspace {
                 |d| {
                     d.child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(theme::scaled(11.))
                             .text_color(c.primary)
                             .child("Default"),
                     )
@@ -780,7 +783,7 @@ impl Workspace {
                 |d| {
                     d.child(
                         div()
-                            .text_size(px(10.))
+                            .text_size(theme::scaled(10.))
                             .text_color(c.success)
                             .bg(c.success.opacity(0.12))
                             .px(px(4.))
@@ -795,7 +798,7 @@ impl Workspace {
                 |d, n| {
                     d.child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(theme::scaled(11.))
                             .text_color(c.muted_foreground)
                             .child(format!("{}k", n / 1000)),
                     )
@@ -856,7 +859,7 @@ impl Workspace {
             .bg(cx.theme().sidebar)
             .p(px(8.))
             .gap(px(4.))
-            .text_size(px(12.))
+            .text_size(theme::scaled(12.))
             .child(div().truncate().child(id.clone()))
             .when_some(m, |d, m| {
                 d.child(

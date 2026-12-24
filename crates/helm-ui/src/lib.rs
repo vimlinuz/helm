@@ -13,7 +13,7 @@ pub fn run(
     application().with_assets(assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         syntax::register_languages();
-        theme::init(session.light, cx);
+        theme::init(session.light, session.zoom_steps, cx);
         workspace::bind_keys(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

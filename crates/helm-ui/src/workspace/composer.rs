@@ -732,7 +732,7 @@ impl Workspace {
                     .when(view.example.is_none(),|d|d.drag_over::<ExternalPaths>(|style,_,_,cx|style.border_color(cx.theme().primary).bg(cx.theme().accent))
                     .on_drop(cx.listener(move|s,files:&ExternalPaths,w,cx|s.attach(key,files.paths().to_vec(),w,cx)))
                     .child(self.context_strip(key,cx)))
-                    .when(draft.expanded,|d|d.child(div().px(px(12.)).pt(px(8.)).text_size(px(12.)).text_color(c.muted_foreground).child("Edit prompt")))
+                    .when(draft.expanded,|d|d.child(div().px(px(12.)).pt(px(8.)).text_size(theme::scaled(12.)).text_color(c.muted_foreground).child("Edit prompt")))
                     .child(self.prompt_editor(key,cx))
                     .child(
                         h_flex()
@@ -743,7 +743,7 @@ impl Workspace {
                             .child(controls)
                             .when_some(thread.usage.as_ref().and_then(|u|u.context).filter(|(_,limit)|*limit>0&&view.example.is_none()),|d,(used,limit)|{
                                 let percent=100.*used as f32/limit as f32;
-                                d.child(h_flex().id("show-usage").cursor_pointer().on_click(cx.listener(move|s,_,w,cx|s.add_context(key,ContextAction::Usage,w,cx))).gap(px(4.)).text_size(px(11.)).text_color(c.muted_foreground)
+                                d.child(h_flex().id("show-usage").cursor_pointer().on_click(cx.listener(move|s,_,w,cx|s.add_context(key,ContextAction::Usage,w,cx))).gap(px(4.)).text_size(theme::scaled(11.)).text_color(c.muted_foreground)
                                 .child(ProgressCircle::new("context").with_size(px(15.)).value(percent).color(if percent>=95.{c.danger}else if percent>=75.{c.warning}else{c.primary}).accessibility_label("Context used"))
                                 .child(format!("{percent:.0}%")))
                             })
@@ -751,7 +751,7 @@ impl Workspace {
                             .when(active&&has_text,|d|d.child(Button::new("enqueue").compact().primary().label(if draft.editing.is_some(){"Save"}else{"Queue"}).on_click(cx.listener(move|s,_,w,cx|s.submit_prompt(key,w,cx))))),
                     ),
             )
-            .child(h_flex().justify_between().gap(px(12.)).text_size(px(11.)).text_color(c.muted_foreground)
+            .child(h_flex().justify_between().gap(px(12.)).text_size(theme::scaled(11.)).text_color(c.muted_foreground)
                 .child(div().flex_1().min_w_0().truncate().child(if draft.expanded{"Ctrl+Enter to send · Esc to collapse"}else if active{"Enter to queue · Shift+Enter for newline"}else{"Enter to send · Shift+Enter for newline · / for commands"}))
                 .child(format!("{} chars",draft.input.read(cx).value().chars().count())))
     }

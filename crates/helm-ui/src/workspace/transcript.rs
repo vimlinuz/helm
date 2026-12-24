@@ -40,7 +40,7 @@ impl Workspace {
                 )
                 .child(
                     div()
-                        .text_size(px(15.))
+                        .text_size(theme::scaled(15.))
                         .font_weight(FontWeight::MEDIUM)
                         .child("No thread selected"),
                 )
@@ -101,7 +101,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(15.))
+                    .text_size(theme::scaled(15.))
                     .child(title),
             )
             .when_some(thread.usage.as_ref().filter(|_| !preview), |row, usage| {
@@ -304,7 +304,8 @@ fn transcript_row(
         ))
         .when(i + 1 == entries.len(), |d| d.pb(px(20.)))
         .when(!matches!(entries[i], Entry::Tool { .. }), |d| {
-            d.text_size(px(font)).line_height(px(font + 8.))
+            d.text_size(theme::scaled(font))
+                .line_height(theme::scaled(font + 8.))
         })
         .when(selected, |d| {
             d.bg(cx.theme().primary.opacity(0.12))
@@ -324,8 +325,8 @@ fn message(
 ) -> AnyElement {
     let c = &cx.theme().colors;
     let mut meta = h_flex()
-        .text_size(px(13.))
-        .line_height(px(20.))
+        .text_size(theme::scaled(13.))
+        .line_height(theme::scaled(20.))
         .gap(px(8.))
         .text_color(c.muted_foreground)
         .child(
