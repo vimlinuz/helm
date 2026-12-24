@@ -16,6 +16,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+markdown = "1"
 portable-pty = "0.9"
 vt100 = "0.16"
 url = "2.5"

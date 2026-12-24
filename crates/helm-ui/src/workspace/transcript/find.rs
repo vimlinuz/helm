@@ -197,6 +197,10 @@ impl TranscriptView {
         cx: &mut Context<Workspace>,
     ) {
         let entries = self.example.as_deref().unwrap_or(entries);
+        self.prompts.extend(super::timeline::prompt_indices(
+            entries,
+            entries.len() - added,
+        ));
         let mut first_hit = None;
         let mut searching = false;
         if let Some(find) = &mut self.find {
