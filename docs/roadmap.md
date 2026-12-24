@@ -145,15 +145,15 @@ Estimated difficulty — Hard
 
 Estimated difficulty — Medium
 
-- [ ] Project directory tree
-- [ ] Expand and collapse folders
+- [x] Project directory tree
+- [x] Expand and collapse folders
 - [ ] File type icons
 - [ ] Git status decorations
 - [ ] Hidden file visibility
-- [ ] Respect .gitignore
+- [x] Respect .gitignore
 - [ ] Live filesystem updates
-- [ ] File search
-- [ ] Read-only previews in the explorer
+- [x] File search
+- [x] Read-only previews in the explorer
 - [ ] Image previews
 - [ ] Markdown previews
 - [ ] Create, rename and delete files
