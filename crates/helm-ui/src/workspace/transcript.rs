@@ -12,6 +12,8 @@ use gpui_kit::component::{
 use helm_core::{Entry, ProviderKind, navigation::Activity};
 use std::collections::{HashMap, HashSet};
 
+use gpui_kit::base::text::TextViewState;
+
 use composer::Composer;
 use sidebar::ThreadKey;
 pub(super) type Transcripts = HashMap<ThreadKey, TranscriptView>;
@@ -27,6 +29,7 @@ pub(super) struct TranscriptView {
     find: Option<find::Find>,
     jump: Option<usize>,
     pub(super) example: Option<Vec<Entry>>,
+    assistant_markdown: HashMap<usize, Entity<TextViewState>>,
 }
 
 impl Workspace {
@@ -117,6 +120,7 @@ impl Workspace {
                 find: None,
                 jump: None,
                 example: None,
+                assistant_markdown: HashMap::new(),
             });
         let preview = view.example.is_some();
         let count = view.example.as_ref().unwrap_or(&thread.entries).len();
@@ -381,18 +385,22 @@ fn transcript_row(
         ),
         Entry::Assistant { detail, markdown } => message(
             if show_times { detail } else { "" },
-            TextView::markdown(("reply", i), markdown.clone())
-                .style(TextViewStyle {
-                    highlight_theme: cx.theme().highlight_theme.clone(),
-                    ..Default::default()
-                })
-                .selectable(true)
-                .scrollable(false)
-                .code_block_actions(|block, _, _| {
-                    Clipboard::new("copy-code")
-                        .value(block.code())
-                        .tooltip("Copy code")
-                }),
+            if let Some(state) = view.assistant_markdown.get(&i) {
+                TextView::new(state)
+            } else {
+                TextView::markdown(("reply", i), markdown.clone())
+            }
+            .style(TextViewStyle {
+                highlight_theme: cx.theme().highlight_theme.clone(),
+                ..Default::default()
+            })
+            .selectable(true)
+            .scrollable(false)
+            .code_block_actions(|block, _, _| {
+                Clipboard::new("copy-code")
+                    .value(block.code())
+                    .tooltip("Copy code")
+            }),
             true,
             h_flex()
                 .gap(px(4.))

@@ -1,4 +1,6 @@
 use super::*;
+
+use gpui_kit::base::text::TextViewState;
 use gpui_kit::component::{
     Disableable,
     input::{Enter, Escape, Input, InputEvent, InputState},
@@ -204,6 +206,24 @@ impl TranscriptView {
         cx: &mut Context<Workspace>,
     ) {
         let entries = self.example.as_deref().unwrap_or(entries);
+
+        let mut active_indices = HashSet::with_capacity(entries.len());
+        for (index, entry) in entries.iter().enumerate() {
+            let Entry::Assistant { markdown, .. } = entry else {
+                continue;
+            };
+            active_indices.insert(index);
+            if let Some(state) = self.assistant_markdown.get(&index) {
+                state.update(cx, |state, cx| state.set_text(markdown, cx));
+            } else {
+                let markdown = markdown.clone();
+                let state = cx.new(|cx| TextViewState::markdown(&markdown, cx));
+                self.assistant_markdown.insert(index, state);
+            }
+        }
+        self.assistant_markdown
+            .retain(|index, _| active_indices.contains(index));
+
         self.prompts.extend(super::timeline::prompt_indices(
             entries,
             entries.len() - added,
