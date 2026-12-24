@@ -71,6 +71,12 @@ threads. Select a file from the active Git repository to preview it in Files.
 The palette shows up to 100 results from the last Git refresh. Narrow the query
 to find more matches or refresh Changes after external edits.
 
+To restore a Helm export, open the destination project and choose **Ctrl+K →
+Import conversations from JSON**. Select a Helm JSON export up to 16 MiB.
+Each conversation becomes a new thread with its original title, provider and
+transcript. The last imported thread opens automatically. The next prompt
+starts a fresh provider session. Imported history stays local.
+
 Ctrl+K also lists available models for the selected thread, light and dark
 themes, and Git actions. Search for Git to refresh changes, stage or unstage
 the selected file, or prepare a commit in the Changes panel.

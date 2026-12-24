@@ -33,6 +33,7 @@ actions!(
         ExpandReview,
         CloseWindow,
         NewThread,
+        ImportConversations,
         RenameThread,
         AddProject,
         SearchThreads,
@@ -385,6 +386,11 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &NewThread, w, cx| this.new_thread(w, cx)))
+            .on_action(
+                cx.listener(|this, _: &ImportConversations, w, cx| {
+                    this.import_conversations(w, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &AddProject, w, cx| this.show(Panel::Project, w, cx)))
             .on_action(cx.listener(|this, _: &Settings, w, cx| this.show(Panel::Settings, w, cx)))
             .on_action(cx.listener(|this, _: &QuoteSelection, w, cx| this.quote_selection(w, cx)))

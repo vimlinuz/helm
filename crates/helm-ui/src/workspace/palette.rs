@@ -141,6 +141,10 @@ fn commands(has_project: bool, has_thread: bool) -> Vec<Entry> {
     ];
     if has_project {
         items.insert(0, ("New thread", Box::new(NewThread)));
+        items.push((
+            "Import conversations from JSON",
+            Box::new(ImportConversations),
+        ));
         items.push(("Open project in external editor", Box::new(OpenEditor)));
         items.push(("Manage worktrees", Box::new(ProjectTrees)));
         items.push(("Toggle terminal", Box::new(ToggleTerminal)));

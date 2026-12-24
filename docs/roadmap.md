@@ -83,7 +83,7 @@ Estimated difficulty — Medium
 - [x] Show costs per turn
 - [x] Improve streaming indicators
 - [ ] Optimize long conversations
-- [ ] Import conversations
+- [x] Import conversations from Helm JSON exports
 
 ## 4. Composer improvements
 
