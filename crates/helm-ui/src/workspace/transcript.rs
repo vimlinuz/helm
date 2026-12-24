@@ -300,7 +300,6 @@ fn transcript_row(
         == Some(i);
     let row = match &entries[i] {
         Entry::User { detail, text } => message(
-            "You",
             if show_times { detail } else { "" },
             div()
                 .min_w_0()
@@ -347,7 +346,6 @@ fn transcript_row(
             cx,
         ),
         Entry::Assistant { detail, markdown } => message(
-            provider,
             if show_times { detail } else { "" },
             TextView::markdown(("reply", i), markdown.clone())
                 .style(TextViewStyle {
@@ -589,7 +587,6 @@ fn copy_message(i: usize, text: &str) -> impl IntoElement {
 }
 
 fn message(
-    author: &'static str,
     detail: &str,
     body: impl IntoElement,
     assistant: bool,
@@ -604,20 +601,12 @@ fn message(
         .text_color(c.muted_foreground)
         .max_w(relative(1.))
         .when(!assistant, |row| row.justify_end())
-        .child(
-            div()
-                .when(assistant, |d| d.text_color(c.primary))
-                .child(author),
-        );
+        .invisible()
+        .group_hover("chat-message", |d| d.visible());
     if !detail.is_empty() {
         meta = meta.child(div().min_w_0().truncate().child(detail.to_owned()));
     }
-    let meta = meta.child(
-        div()
-            .invisible()
-            .group_hover("chat-message", |d| d.visible())
-            .child(actions),
-    );
+    let meta = meta.child(actions);
     let column = v_flex()
         .group("chat-message")
         .w_full()
