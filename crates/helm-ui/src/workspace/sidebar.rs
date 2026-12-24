@@ -775,8 +775,7 @@ impl Workspace {
                                         .compact()
                                         .label(if waiting { "Review" } else { "Open" })
                                         .on_click(cx.listener(move |s, _, w, cx| {
-                                            s.nav.active = key.0;
-                                            s.select_thread(key.1, key.2, w, cx);
+                                            s.switch_thread(key, w, cx);
                                         })),
                                 )
                                 .child(

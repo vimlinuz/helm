@@ -9,6 +9,7 @@ struct Entry {
 }
 
 enum Target {
+    Thread(sidebar::ThreadKey),
     Location(usize, Option<usize>),
     Command(Box<dyn Action>),
 }
@@ -111,6 +112,26 @@ fn locations(spaces: &[helm_core::navigation::Workspace]) -> Vec<Entry> {
                 ),
                 Target::Location(s, Some(p)),
             ));
+            for (t, thread) in project.threads.iter().enumerate().rev() {
+                if thread.removed {
+                    continue;
+                }
+                let kind = if thread.archived {
+                    "Archived thread"
+                } else {
+                    "Thread"
+                };
+                entries.push(Entry::new(
+                    format!(
+                        "{kind} · {} · {} / {} · #{}",
+                        thread.title,
+                        space.name,
+                        project.name(),
+                        t + 1
+                    ),
+                    Target::Thread((s, p, t)),
+                ));
+            }
         }
     }
     entries
@@ -142,7 +163,7 @@ impl Workspace {
             let commands = entries.clone();
             // Dispatch on the workspace after dismissal. The dialog owns keyboard focus.
             let list = Command::new(&state)
-                .placeholder("Search commands, projects and workspaces")
+                .placeholder("Search commands, workspaces, projects and threads")
                 .max_h(px(320.))
                 .filterable(false)
                 .on_query(move |query, w, _| {
@@ -160,6 +181,9 @@ impl Workspace {
                     };
                     w.close_dialog(cx);
                     match &commands[i].target {
+                        Target::Thread(key) => {
+                            let _ = owner.update(cx, |this, cx| this.switch_thread(*key, w, cx));
+                        }
                         Target::Location(space, project) => {
                             let _ = owner.update(cx, |this, cx| {
                                 this.switch_location(*space, *project, w, cx)
@@ -182,6 +206,26 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Target, commands, locations, ranked, score};
+    #[test]
+    fn threads_keep_indices_across_deletions_and_archives() {
+        let mut space = helm_core::navigation::Workspace::new("Work".into());
+        space.open_project("/app".into());
+        space.create_thread(0, "Removed");
+        space.create_thread(0, "First");
+        space.create_thread(0, "Second");
+        space.projects[0].remove(0);
+        space.projects[0].archive(1, true);
+        let entries = locations(&[space]);
+        assert_eq!(entries.len(), 4);
+        let archived = &entries[ranked(&entries, "First")[0]];
+        assert!(archived.label.starts_with("Archived"));
+        assert!(matches!(archived.target, Target::Thread((0, 0, 1))));
+        assert!(matches!(
+            entries[ranked(&entries, "Second")[0]].target,
+            Target::Thread((0, 0, 2))
+        ));
+    }
+
     #[test]
     fn identical_project_names_keep_distinct_destinations() {
         let mut first = helm_core::navigation::Workspace::new("Personal".into());
