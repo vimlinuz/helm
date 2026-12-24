@@ -1,5 +1,9 @@
 # Helm
 
+<p align="center">
+  <img src="crates/helm-ui/src/helm.png" alt="Helm logo" width="96">
+</p>
+
 Helm is a native Rust desktop workspace for Codex and OpenCode on x86-64 Linux.
 Use it to run agents in local projects, review Git changes and work in a terminal.
 
