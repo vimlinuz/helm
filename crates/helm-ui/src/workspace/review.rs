@@ -389,12 +389,9 @@ impl Review {
                             .compact()
                             .label(label)
                             .disabled(self.busy)
-                            .on_click(cx.listener(move |this, _, w, cx| {
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 if this.files == files {
                                     return;
-                                }
-                                if files && !this.expanded {
-                                    w.dispatch_action(Box::new(ExpandReview), cx);
                                 }
                                 this.set_files_mode(files, cx);
                                 this.select((!files).then_some(0), cx);

@@ -714,7 +714,7 @@ fn tool(
         .hover(|s| s.bg(c.muted))
         .child(
             h_flex()
-                .items_start()
+                .items_center()
                 .gap(px(8.))
                 .px(px(10.))
                 .py(px(7.))
@@ -768,7 +768,14 @@ fn tool(
                     .border_t_1()
                     .border_color(c.border)
                     .font_family(theme::CODE)
-                    .child(output.to_owned())
+                    .child(
+                        div()
+                            .id(("tool-output", i))
+                            .max_h(px(280.))
+                            .overflow_y_scroll()
+                            .on_scroll(|_, _, cx| cx.stop_propagation())
+                            .child(output.to_owned()),
+                    )
                     .when_some(code, |d, n| {
                         d.child(
                             div()

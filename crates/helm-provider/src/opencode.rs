@@ -465,8 +465,12 @@ impl Api {
                         );
                     }
                     "session.tool.called" => {
+                        let id = field(data, "id")?.to_owned();
+                        if let Some(tool) = tools.get_mut(&id) {
+                            tool.command = tool_command(data).or_else(|| tool.command.take());
+                        }
                         if let Some(start) = event["created"].as_u64() {
-                            called.insert(field(data, "id")?.to_owned(), start);
+                            called.insert(id, start);
                         }
                     }
                     "session.tool.success" | "session.tool.failed" => {
