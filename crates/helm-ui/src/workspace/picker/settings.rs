@@ -11,7 +11,11 @@ impl Workspace {
                 .child(
                     h_flex()
                         .justify_between()
-                        .child(div().text_size(px(19.)).child("Providers & models"))
+                        .child(
+                            div()
+                                .text_size(theme::scaled(19.))
+                                .child("Providers & models"),
+                        )
                         .child(
                             Button::new("settings-back")
                                 .compact()

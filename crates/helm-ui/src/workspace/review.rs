@@ -352,7 +352,7 @@ impl Review {
                         .py(px(5.))
                         .px(px(6.))
                         .text_color(c.muted_foreground)
-                        .text_size(px(12.))
+                        .text_size(theme::scaled(12.))
                         .child(if change.staged { "Staged" } else { "Unstaged" }),
                 );
             }
@@ -418,7 +418,7 @@ impl Review {
             .w_full()
             .min_w_0()
             .font_family(theme::CODE)
-            .text_size(px(12.));
+            .text_size(theme::scaled(12.));
         if let Some(change) = change {
             row = row.child(
                 div()
@@ -582,7 +582,7 @@ impl Review {
                 .min_h_0()
                 .w_full()
                 .font_family(theme::CODE)
-                .text_size(px(13.))
+                .text_size(theme::scaled(13.))
                 .child(
                     Diff::new(&self.diff)
                         .header_visible(false)

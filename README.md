@@ -58,6 +58,8 @@ to return to the newest message and follow incoming replies.
 
 In Settings (Ctrl+,), adjust **Chat font** from 12 to 24 px. Click the size to reset it to 15 px.
 
+Use **UI zoom** in Settings or Ctrl+= and Ctrl+- to scale the interface from 80% to 130%. Ctrl+0 resets zoom. Terminal cells keep their fixed size.
+
 An unread dot appears beside the thread status. Project and workspace counts
 exclude archived threads. Open a thread to mark it read, or use its context menu.
 

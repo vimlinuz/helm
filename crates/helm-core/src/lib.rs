@@ -35,6 +35,8 @@ pub enum Entry {
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Session {
     #[serde(default)]
+    pub zoom_steps: i8,
+    #[serde(default)]
     pub font_delta: i8,
     #[serde(default)]
     pub picker: ModelPreferences,
@@ -73,6 +75,7 @@ impl Default for Session {
             active: 0,
             show_times: true,
             font_delta: 0,
+            zoom_steps: 0,
             light: false,
             picker: Default::default(),
             opencode_model: default_opencode_model(),

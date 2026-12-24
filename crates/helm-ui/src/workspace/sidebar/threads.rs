@@ -159,7 +159,7 @@ impl Workspace {
                     div()
                         .ml(px(16.))
                         .py(px(4.))
-                        .text_size(px(11.))
+                        .text_size(theme::scaled(11.))
                         .text_color(c.muted_foreground)
                         .child(format!("Pinned   {pinned}"))
                         .into_any_element(),
@@ -273,7 +273,7 @@ impl Workspace {
                             d.child(
                                 div()
                                     .group_hover("thread-row", |d| d.opacity(0.))
-                                    .text_size(px(11.))
+                                    .text_size(theme::scaled(11.))
                                     .text_color(c.muted_foreground)
                                     .child(age(thread
                                         .updated

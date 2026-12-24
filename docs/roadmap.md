@@ -39,7 +39,7 @@ Estimated difficulty — Easy
 - [x] Desktop notifications
 - [x] Unread thread indicators
 - [x] Adjustable font size
-- [ ] UI zoom controls
+- [x] UI zoom controls
 - [ ] Recent projects menu
 - [ ] Open a project in an external editor
 - [ ] Reveal a file in the system file manager

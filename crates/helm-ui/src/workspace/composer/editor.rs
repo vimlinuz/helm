@@ -278,7 +278,7 @@ impl Workspace {
                         .justify_between()
                         .px(px(6.))
                         .py(px(4.))
-                        .text_size(px(12.))
+                        .text_size(theme::scaled(12.))
                         .text_color(c.muted_foreground)
                         .child(format!("{title} · {}", items.len()))
                         .when(d.overlay == Some(Overlay::History), |r| {
@@ -333,7 +333,7 @@ impl Workspace {
             popup = popup.child(
                 div()
                     .px(px(7.))
-                    .text_size(px(11.))
+                    .text_size(theme::scaled(11.))
                     .text_color(c.muted_foreground)
                     .child("↑↓ Navigate     Enter Select     Esc Close"),
             );

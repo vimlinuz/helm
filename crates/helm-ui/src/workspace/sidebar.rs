@@ -39,6 +39,7 @@ pub(super) struct Navigation {
     pub(super) panel: Option<Panel>,
     error: Option<String>,
     show_times: bool,
+    zoom_steps: i8,
     pub(super) font_delta: i8,
     light: bool,
     pub(super) opencode_model: String,
@@ -156,6 +157,7 @@ impl Navigation {
             panel: None,
             error: None,
             show_times: session.show_times,
+            zoom_steps: session.zoom_steps.clamp(-2, 3),
             font_delta: session.font_delta.clamp(-3, 9),
             light: session.light,
             prefs: session.picker,
@@ -182,7 +184,7 @@ impl Navigation {
 impl Workspace {
     pub(super) fn toggle_theme(&mut self, cx: &mut Context<Self>) {
         self.nav.light = !self.nav.light;
-        theme::init(self.nav.light, cx);
+        theme::init(self.nav.light, self.nav.zoom_steps, cx);
         self.save_session();
         cx.refresh_windows();
         cx.notify();
@@ -199,6 +201,7 @@ impl Workspace {
             spaces,
             active: self.nav.active,
             show_times: self.nav.show_times,
+            zoom_steps: self.nav.zoom_steps,
             font_delta: self.nav.font_delta,
             light: self.nav.light,
             picker: self.nav.prefs.clone(),
@@ -625,6 +628,17 @@ impl Workspace {
         })
     }
 
+    pub(super) fn adjust_zoom(&mut self, step: i8, cx: &mut Context<Self>) {
+        self.nav.zoom_steps = if step == 0 {
+            0
+        } else {
+            (self.nav.zoom_steps + step).clamp(-2, 3)
+        };
+        theme::set_zoom(self.nav.zoom_steps, cx);
+        self.refresh_sizes(cx);
+        cx.refresh_windows();
+    }
+
     fn adjust_font(&mut self, step: i8, cx: &mut Context<Self>) {
         self.nav.font_delta = if step == 0 {
             0
@@ -760,6 +774,13 @@ impl Workspace {
             );
             return content
                 .child(Self::size_control(
+                    "zoom",
+                    "UI zoom",
+                    format!("{}%", 100 + 10 * i16::from(self.nav.zoom_steps)),
+                    Self::adjust_zoom,
+                    cx,
+                ))
+                .child(Self::size_control(
                     "font",
                     "Chat font",
                     format!("{} px", 15 + self.nav.font_delta),
@@ -805,6 +826,8 @@ impl Workspace {
                         ("Thread", "Ctrl+N"),
                         ("Search threads", "Ctrl+Shift+F"),
                         ("Find in conversation", "Ctrl+F"),
+                        ("Zoom in / out", "Ctrl+= / Ctrl+-"),
+                        ("Reset zoom", "Ctrl+0"),
                         ("Agents", "Ctrl+Shift+A"),
                         ("Worktrees", "Ctrl+Shift+W"),
                         ("Terminal", "Ctrl+`"),
@@ -820,7 +843,7 @@ impl Workspace {
                                 div()
                                     .text_color(cx.theme().muted_foreground)
                                     .font_family(theme::CODE)
-                                    .text_size(px(12.))
+                                    .text_size(theme::scaled(12.))
                                     .child(keys),
                             ),
                         );
@@ -967,7 +990,7 @@ impl Workspace {
                                         .px(px(6.))
                                         .bg(c.primary.opacity(0.15))
                                         .text_color(c.primary)
-                                        .text_size(px(11.))
+                                        .text_size(theme::scaled(11.))
                                         .child(unread.to_string()),
                                 )
                             })
@@ -1102,7 +1125,7 @@ fn sidebar_label(
         .child(
             div()
                 .font_family(theme::CODE)
-                .text_size(px(11.))
+                .text_size(theme::scaled(11.))
                 .text_color(cx.theme().muted_foreground)
                 .child(key),
         )
