@@ -116,6 +116,7 @@ impl Workspace {
                 .input
                 .update(cx, |i, cx| i.set_submit_on_enter(true, cx));
         }
+        view.jump = None;
         let find = view.find.get_or_insert_with(|| {
             let input = cx.new(|cx| InputState::new(w, cx).placeholder("Find in conversation…"));
             cx.subscribe(&input, move |s, _, event, cx| {

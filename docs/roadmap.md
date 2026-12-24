@@ -74,7 +74,7 @@ Estimated difficulty — Medium
 - [x] Quote selections
 - [x] Fork directly from messages
 - [x] Bookmark messages
-- [ ] Navigate the conversation timeline
+- [x] Navigate the conversation timeline
 - [ ] Group consecutive tool calls
 - [ ] Expand or collapse grouped tool details
 - [ ] Display provider-supplied reasoning summaries
