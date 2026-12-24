@@ -316,7 +316,11 @@ fn transcript_row(
                     .selectable(true),
             )
             .into_any_element(),
-        Entry::User { detail, text } => message(
+        Entry::User {
+            detail,
+            text,
+            tokens,
+        } => message(
             if show_times { detail } else { "" },
             div()
                 .min_w_0()
@@ -336,6 +340,9 @@ fn transcript_row(
                 let enabled = this.can_edit_message(key, cx);
                 h_flex()
                     .gap(px(4.))
+                    .when_some(*tokens, |row, t| {
+                        row.child(format!("{} in · {} out tokens", t.input, t.output))
+                    })
                     .child(
                         Button::new(("edit-message", i))
                             .ghost()
@@ -737,6 +744,7 @@ fn tool(
 fn example() -> Vec<Entry> {
     vec![
         Entry::User {
+            tokens: None,
             detail: "10:28".into(),
             text: "Restore the last open thread when I reopen Helm. Keep the draft if the app closes.".into(),
         },
@@ -759,6 +767,7 @@ fn example() -> Vec<Entry> {
             markdown: "I saved the active thread and draft in **one transaction**. If either write fails, the previous session stays intact.\n\n```rust\nlet tx = conn.transaction()?;\nsave_active_thread(&tx, thread_id)?;\nsave_draft(&tx, thread_id, draft)?;\ntx.commit()?;\n```".into(),
         },
         Entry::User {
+            tokens: None,
             detail: "10:31".into(),
             text: "Run the recovery tests and check what happens if the draft write fails.".into(),
         },

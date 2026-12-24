@@ -72,3 +72,42 @@ pub struct Usage {
     pub context: Option<(u64, u64)>,
     pub cost_usd: Option<f64>,
 }
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TurnTokens {
+    pub input: u64,
+    pub output: u64,
+}
+
+impl Usage {
+    pub fn tokens_since(&self, start: &Self) -> Option<TurnTokens> {
+        Some(TurnTokens {
+            input: self.input.checked_sub(start.input)?,
+            output: self.output.checked_sub(start.output)?,
+        })
+    }
+}
+
+#[test]
+fn snapshots_use_the_same_start_and_skip_counter_resets() {
+    let start = Usage {
+        input: 100,
+        output: 8,
+        ..Usage::default()
+    };
+    let mut current = Usage {
+        input: 107,
+        output: 9,
+        ..Usage::default()
+    };
+    assert_eq!(
+        current.tokens_since(&start),
+        Some(TurnTokens {
+            input: 7,
+            output: 1
+        })
+    );
+    current.output = 12;
+    assert_eq!(current.tokens_since(&start).unwrap().output, 4);
+    assert_eq!(start.tokens_since(&current), None);
+}

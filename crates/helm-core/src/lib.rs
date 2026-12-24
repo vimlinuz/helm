@@ -15,6 +15,8 @@ pub mod provider;
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
     User {
+        #[serde(default)]
+        tokens: Option<provider::TurnTokens>,
         detail: String,
         text: String,
     },
