@@ -116,6 +116,12 @@ impl Review {
         self.error = None;
         let project = self.project.clone();
         let root = self.repo.as_ref().map(|r| r.root.clone());
+        let feedback = action.as_ref().map(|a| match a {
+            Action::Stage(_) => ("File staged", "Could not stage file"),
+            Action::Unstage(_) => ("File unstaged", "Could not unstage file"),
+            Action::Discard(_) => ("Unstaged changes discarded", "Could not discard changes"),
+            Action::Commit(_) => ("Commit created", "Commit failed"),
+        });
         let commit = matches!(action, Some(Action::Commit(_)));
         let task = cx.background_executor().spawn(async move {
             let result = match (root, action) {
@@ -126,6 +132,10 @@ impl Review {
         });
         cx.spawn_in(w, async move |this, cx| {
             let (result, repo) = task.await;
+            if let Some((success, failure)) = feedback {
+                let toast = git_toast(result.is_ok(), success, failure);
+                let _ = cx.update(|w, cx| w.push_notification(toast, cx));
+            }
             let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
                 if result.is_ok() && commit {
