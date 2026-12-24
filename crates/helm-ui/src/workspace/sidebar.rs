@@ -826,6 +826,7 @@ impl Workspace {
                         ("Thread", "Ctrl+N"),
                         ("Search threads", "Ctrl+Shift+F"),
                         ("Find in conversation", "Ctrl+F"),
+                        ("External editor", "Ctrl+Shift+E"),
                         ("Zoom in / out", "Ctrl+= / Ctrl+-"),
                         ("Reset zoom", "Ctrl+0"),
                         ("Agents", "Ctrl+Shift+A"),

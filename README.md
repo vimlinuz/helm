@@ -62,6 +62,11 @@ Use **UI zoom** in Settings or Ctrl+= and Ctrl+- to scale the interface from 80%
 
 Press Ctrl+O for the five most recently used projects in this workspace. Opening a thread also updates the list.
 
+Use the title bar’s external editor button or Ctrl+Shift+E to open the current
+project. Set `HELM_EDITOR` to a GUI editor executable name or absolute path
+without arguments. By default Helm tries `code`, `codium`, `zed` and `cursor`
+on PATH in that order. It passes the project directory as one argument.
+
 An unread dot appears beside the thread status. Project and workspace counts
 exclude archived threads. Open a thread to mark it read, or use its context menu.
 
