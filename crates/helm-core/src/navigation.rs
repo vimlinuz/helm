@@ -118,6 +118,8 @@ pub struct Workspace {
     pub name: String,
     pub projects: Vec<Project>,
     pub active_project: Option<usize>,
+    #[serde(default)]
+    recent_projects: Vec<usize>,
 }
 
 impl Workspace {
@@ -126,7 +128,27 @@ impl Workspace {
             name,
             projects: Vec::new(),
             active_project: None,
+            recent_projects: vec![],
         }
+    }
+
+    pub fn activate_project(&mut self, index: usize) {
+        self.active_project = Some(index);
+        self.recent_projects.retain(|&p| p != index);
+        self.recent_projects.insert(0, index);
+        self.recent_projects.truncate(5);
+    }
+
+    pub fn recent_projects(&self) -> impl Iterator<Item = &Project> {
+        self.recent_projects
+            .iter()
+            .copied()
+            .chain(
+                self.active_project
+                    .filter(|_| self.recent_projects.is_empty()),
+            )
+            .filter_map(|i| self.projects.get(i))
+            .take(5)
     }
 
     pub fn project(&self) -> Option<&Project> {
@@ -152,7 +174,7 @@ impl Workspace {
                 });
                 self.projects.len() - 1
             });
-        self.active_project = Some(index);
+        self.activate_project(index);
         index
     }
 
@@ -185,11 +207,11 @@ impl Workspace {
             activity: Activity::Idle,
             updated: SystemTime::now(),
         });
-        self.active_project = Some(project);
+        self.activate_project(project);
     }
 
     pub fn select(&mut self, project: usize, thread: usize) {
-        self.active_project = Some(project);
+        self.activate_project(project);
         self.projects[project].active_thread = Some(thread);
         self.projects[project].threads[thread].unread = false;
     }
@@ -390,4 +412,19 @@ fn unread_count_follows_visibility_and_selection() {
     assert_eq!(ws.projects[p].unread_count(), 1);
     ws.select(p, 0);
     assert_eq!(ws.projects[p].unread_count(), 0);
+}
+
+#[test]
+fn recent_projects_are_unique_and_follow_thread_navigation() {
+    let mut ws = Workspace::new("Local".into());
+    for i in 0..7 {
+        let p = ws.open_project(format!("/repo/{i}").into());
+        ws.create_thread(p, "thread");
+    }
+    ws.select(3, 0);
+    ws.open_project("/repo/6".into());
+    assert_eq!(
+        ws.recent_projects().map(Project::name).collect::<Vec<_>>(),
+        ["6", "3", "5", "4", "2"]
+    );
 }

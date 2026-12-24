@@ -260,6 +260,12 @@ mod tests {
         drop(other);
         let (restored, store) = Store::open(&path)?;
         assert!(restored.light);
+        assert!(
+            restored.spaces[restored.active]
+                .recent_projects()
+                .next()
+                .is_some()
+        );
         assert_eq!(restored.font_delta, 3);
         assert_eq!(restored.zoom_steps, 2);
         assert_eq!(restored.opencode_model, "fixture/new");
