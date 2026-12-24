@@ -52,7 +52,7 @@ Estimated difficulty — Medium
 
 - [x] Open the palette with Ctrl+K
 - [x] Fuzzy command search
-- [ ] Switch projects and workspaces
+- [x] Switch projects and workspaces
 - [ ] Switch threads
 - [ ] Search files
 - [ ] Switch providers and models

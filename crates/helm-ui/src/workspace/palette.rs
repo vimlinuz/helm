@@ -9,6 +9,7 @@ struct Entry {
 }
 
 enum Target {
+    Location(usize, Option<usize>),
     Command(Box<dyn Action>),
 }
 
@@ -93,21 +94,47 @@ fn commands(has_project: bool, has_thread: bool) -> Vec<Entry> {
         .collect()
 }
 
+fn locations(spaces: &[helm_core::navigation::Workspace]) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    for (s, space) in spaces.iter().enumerate() {
+        entries.push(Entry::new(
+            format!("Workspace · {}", space.name),
+            Target::Location(s, None),
+        ));
+        for (p, project) in space.projects.iter().enumerate() {
+            entries.push(Entry::new(
+                format!(
+                    "Project · {} · {} · {}",
+                    project.name(),
+                    space.name,
+                    project.path.display()
+                ),
+                Target::Location(s, Some(p)),
+            ));
+        }
+    }
+    entries
+}
+
 impl Workspace {
     pub(super) fn open_palette(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if w.has_active_dialog(cx) {
             return;
         }
         self.picker = None;
-        let entries = Rc::new(commands(
+        let mut entries = commands(
             self.nav.current().project().is_some(),
             self.nav.selected_thread().is_some(),
-        ));
+        );
+        entries.extend(locations(self.nav.spaces()));
+        let entries = Rc::new(entries);
+        let owner = cx.weak_entity();
         let state = cx.new(|cx| CommandState::new(w, cx));
         let input = state.clone();
         let focus = self.focus.clone();
         let results = Rc::new(RefCell::new(Rc::new(ranked(&entries, ""))));
         w.open_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
             let visible = results.borrow().clone();
             let results = results.clone();
             let source = entries.clone();
@@ -115,7 +142,7 @@ impl Workspace {
             let commands = entries.clone();
             // Dispatch on the workspace after dismissal. The dialog owns keyboard focus.
             let list = Command::new(&state)
-                .placeholder("Search commands")
+                .placeholder("Search commands, projects and workspaces")
                 .max_h(px(320.))
                 .filterable(false)
                 .on_query(move |query, w, _| {
@@ -133,6 +160,11 @@ impl Workspace {
                     };
                     w.close_dialog(cx);
                     match &commands[i].target {
+                        Target::Location(space, project) => {
+                            let _ = owner.update(cx, |this, cx| {
+                                this.switch_location(*space, *project, w, cx)
+                            });
+                        }
                         Target::Command(action) => focus.dispatch_action(action.as_ref(), w, cx),
                     }
                 });
@@ -149,7 +181,23 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{commands, ranked, score};
+    use super::{Target, commands, locations, ranked, score};
+    #[test]
+    fn identical_project_names_keep_distinct_destinations() {
+        let mut first = helm_core::navigation::Workspace::new("Personal".into());
+        let mut second = helm_core::navigation::Workspace::new("Work".into());
+        first.open_project("/local/app".into());
+        second.open_project("/office/app".into());
+        let entries = locations(&[first, second]);
+        assert!(matches!(
+            entries[ranked(&entries, "office/app")[0]].target,
+            Target::Location(1, Some(0))
+        ));
+        assert!(matches!(
+            entries[ranked(&entries, "Workspace · Personal")[0]].target,
+            Target::Location(0, None)
+        ));
+    }
     #[test]
     fn fuzzy_search_preserves_order_and_maps_to_original_commands() {
         let entries = commands(true, true);
