@@ -92,6 +92,7 @@ mod tests {
     #[test]
     fn previews_preserve_entry_numbers_and_unicode() {
         let entry = Entry::User {
+            tokens: None,
             text: " α\nβ".into(),
             detail: String::new(),
         };

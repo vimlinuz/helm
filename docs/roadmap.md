@@ -79,7 +79,7 @@ Estimated difficulty — Medium
 - [x] Expand or collapse grouped tool details
 - [x] Display provider-supplied reasoning summaries (Codex)
 - [x] Show tool execution duration
-- [ ] Show tokens per turn
+- [x] Show tokens per turn
 - [ ] Show costs per turn
 - [ ] Improve streaming indicators
 - [ ] Optimize long conversations

@@ -272,6 +272,7 @@ mod tests {
         let first = ws.open_project("/a".into());
         ws.create_thread(first, "Fix tests");
         let prompt = crate::Entry::User {
+            tokens: None,
             detail: "10:28".into(),
             text: "Run tests".into(),
         };
@@ -349,6 +350,7 @@ fn recovery_preserves_newer_drafts_and_never_dispatches() {
     workspace.create_thread(0, "test");
     let thread = &mut workspace.projects[0].threads[0];
     thread.entries.push(crate::Entry::User {
+        tokens: None,
         detail: String::new(),
         text: "edit".into(),
     });
@@ -396,6 +398,7 @@ fn fork_has_independent_identity_and_session() {
     source.draft = "private draft".into();
     source.entries = vec![
         crate::Entry::User {
+            tokens: None,
             detail: String::new(),
             text: "hello".into()
         };

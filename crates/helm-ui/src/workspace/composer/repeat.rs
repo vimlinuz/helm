@@ -97,6 +97,7 @@ mod tests {
     #[test]
     fn repeat_uses_the_last_user_turn_even_after_tools_and_errors() {
         let user = |text: &str| Entry::User {
+            tokens: None,
             detail: String::new(),
             text: text.into(),
         };

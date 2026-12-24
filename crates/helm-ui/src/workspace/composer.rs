@@ -13,7 +13,7 @@ use gpui_kit::component::{
     progress::ProgressCircle,
 };
 use helm_core::navigation::QueuedPrompt;
-use helm_core::provider::{Event, Prompt, Turn};
+use helm_core::provider::{Event, Prompt, Turn, Usage};
 use helm_core::{Entry, ProviderKind, navigation::Activity};
 use sidebar::ThreadKey;
 use std::path::PathBuf;
@@ -123,6 +123,7 @@ pub(super) struct Composer {
     checking: bool,
     pasted: Vec<tempfile::TempPath>,
     waiting: bool,
+    usage_start: Option<Usage>,
     connected: bool,
     reply: Option<Task<()>>,
     approval: Option<(String, oneshot::Sender<bool>)>,
@@ -144,6 +145,7 @@ impl Composer {
             checking: false,
             pasted: vec![],
             waiting: false,
+            usage_start: None,
             connected: false,
             reply: None,
             approval: None,
@@ -438,6 +440,7 @@ impl Workspace {
                 key,
                 vec![
                     Entry::User {
+                        tokens: None,
                         detail: "Example".into(),
                         text,
                     },
@@ -552,6 +555,7 @@ impl Workspace {
         self.append_entries(
             key,
             vec![Entry::User {
+                tokens: None,
                 detail: settings,
                 text,
             }],
@@ -612,10 +616,31 @@ impl Workspace {
         let mut checkpoint = None;
         for event in batch {
             match event {
-                Event::Usage(usage) => thread.usage = Some(usage),
+                Event::Usage(usage) => {
+                    if let Some(Entry::User { tokens, .. }) = thread
+                        .entries
+                        .iter_mut()
+                        .rev()
+                        .find(|e| matches!(e, Entry::User { .. }))
+                    {
+                        *tokens = view
+                            .composer
+                            .usage_start
+                            .as_ref()
+                            .and_then(|start| usage.tokens_since(start));
+                    }
+                    thread.usage = Some(usage);
+                }
                 Event::Connected(id, ack) => {
                     checkpoint = Some(ack);
                     view.composer.connected = true;
+                    // A turn without a snapshot must not be charged to the next prompt.
+                    let previous = thread.usage.take();
+                    view.composer.usage_start = match thread.session_id.as_ref() {
+                        None => Some(Usage::default()),
+                        Some(old) if old == &id => previous,
+                        _ => None,
+                    };
                     thread.session_id = Some(id);
                 }
                 Event::Summary(text) => thread.entries.push(Entry::Summary(text)),

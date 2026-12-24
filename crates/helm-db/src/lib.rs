@@ -247,6 +247,10 @@ mod tests {
         });
         t.activity = helm_core::navigation::Activity::Running;
         t.entries.push(Entry::User {
+            tokens: Some(helm_core::provider::TurnTokens {
+                input: 53,
+                output: 12,
+            }),
             detail: String::new(),
             text: "hello".into(),
         });
@@ -276,6 +280,9 @@ mod tests {
         let thread = restored.spaces[restored.active].thread().unwrap();
         assert_eq!(thread.id, id);
         assert_eq!(thread.bookmarks, [0].into());
+        assert!(
+            matches!(thread.entries[0], Entry::User {tokens: Some(t),..} if t.input==53 && t.output==12)
+        );
         assert_eq!(thread.attachments[0], std::path::Path::new("/tmp/test.md"));
         assert_eq!(thread.queue[0].text, "next");
         assert!(thread.queue[0].read_only);
