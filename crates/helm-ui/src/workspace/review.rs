@@ -1,4 +1,5 @@
 mod reveal;
+mod tree;
 use super::*;
 use gpui_kit::component::{
     Disableable,
@@ -75,6 +76,7 @@ impl Workspace {
             return;
         }
         self.review = true;
+        self.expanded = true;
         self.cancel(w, cx);
     }
 
@@ -109,6 +111,7 @@ pub(super) struct Review {
     project: PathBuf,
     repo: Option<Repository>,
     files: bool,
+    tree: tree::Tree,
     expanded: bool,
     split: bool,
     selected: Option<usize>,
@@ -198,7 +201,8 @@ impl Review {
         let message = cx.new(|cx| InputState::new(w, cx).placeholder("Commit message"));
         cx.subscribe(&filter, |this, _, e, cx| {
             if matches!(e, InputEvent::Change) {
-                this.scroll.set_offset(Point::default());
+                this.tree.reset_scroll();
+                this.rebuild_tree(cx);
                 cx.notify();
             }
         })
@@ -211,6 +215,7 @@ impl Review {
             project,
             repo: None,
             files: false,
+            tree: tree::Tree::default(),
             expanded: false,
             split: false,
             selected: None,
@@ -255,7 +260,13 @@ impl Review {
                 (Some(root), Some(action)) => git::apply(&root, action),
                 _ => Ok(()),
             };
-            (result, Repository::load(&project))
+            (
+                result,
+                Repository::load(&project).map(|repo| {
+                    let index = tree::Directory::index(&repo.files);
+                    (repo, index)
+                }),
+            )
         });
         cx.spawn_in(w, async move |this, cx| {
             let (result, repo) = task.await;
@@ -270,7 +281,7 @@ impl Review {
                 }
                 this.error = result.err();
                 match repo {
-                    Ok(repo) => {
+                    Ok((repo, tree)) => {
                         let old = this.repo.as_ref().zip(this.selected);
                         let index = old.and_then(|(prev, i)| {
                             if this.files {
@@ -284,6 +295,8 @@ impl Review {
                             }
                         });
                         this.repo = Some(repo);
+                        this.tree.replace(tree);
+                        this.rebuild_tree(cx);
                         this.select(index.or_else(|| (!this.files).then_some(0)), cx);
                     }
                     Err(e) => {
@@ -376,9 +389,12 @@ impl Review {
                             .compact()
                             .label(label)
                             .disabled(self.busy)
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                            .on_click(cx.listener(move |this, _, w, cx| {
                                 if this.files == files {
                                     return;
+                                }
+                                if files && !this.expanded {
+                                    w.dispatch_action(Box::new(ExpandReview), cx);
                                 }
                                 this.set_files_mode(files, cx);
                                 this.select((!files).then_some(0), cx);
@@ -446,33 +462,6 @@ impl Review {
             .when(self.expanded, |d| d.flex_1().min_h_0())
             .when(!self.expanded, |d| d.max_h(px(168.)))
             .px(px(6.));
-        if self.files {
-            let query = self.filter.read(cx).value().to_lowercase();
-            let mut count = 0;
-            for (i, path) in repo.files.iter().enumerate() {
-                let label = path.display().to_string();
-                if !label.to_lowercase().contains(&query) {
-                    continue;
-                }
-                if count == 150 {
-                    list = list.child("Refine search to see more files");
-                    break;
-                }
-                list = list.child(self.row(i, label, None, cx));
-                count += 1;
-            }
-            if count == 0 {
-                list = list.child(if query.is_empty() {
-                    "No files in this repository"
-                } else {
-                    "No matching files"
-                });
-            }
-            return v_flex()
-                .when(self.expanded, |d| d.flex_1().min_h_0())
-                .child(div().p(px(8.)).child(Input::new(&self.filter)))
-                .child(list);
-        }
         let mut last = None;
         let (mut plus, mut minus) = (0, 0);
         for (i, change) in repo.changes.iter().enumerate() {
@@ -768,8 +757,28 @@ impl Render for Review {
             pane = pane.child(div().px(px(10.)).child("Reading repository…"));
         }
         if let Some(repo) = &self.repo {
-            let files = self.file_list(repo, cx);
             let preview = self.preview(repo, cx);
+            if self.files {
+                let split = h_resizable(if self.expanded {
+                    "files-wide"
+                } else {
+                    "files-docked"
+                })
+                .child(
+                    resizable_panel()
+                        .size(px(if self.expanded { 280. } else { 148. }))
+                        .fixed()
+                        .size_range(px(100.)..px(540.))
+                        .child(self.browser(cx)),
+                )
+                .child(
+                    resizable_panel()
+                        .size_range(px(140.)..Pixels::MAX)
+                        .child(preview.h_full()),
+                );
+                return pane.child(div().flex_1().min_h_0().child(split));
+            }
+            let files = self.file_list(repo, cx);
             pane = if self.expanded {
                 pane.child(
                     h_flex()
