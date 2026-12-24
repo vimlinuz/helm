@@ -75,7 +75,7 @@ Estimated difficulty — Medium
 - [x] Fork directly from messages
 - [x] Bookmark messages
 - [x] Navigate the conversation timeline
-- [ ] Group consecutive tool calls
+- [x] Group consecutive tool calls
 - [ ] Expand or collapse grouped tool details
 - [ ] Display provider-supplied reasoning summaries
 - [ ] Show tool execution duration
