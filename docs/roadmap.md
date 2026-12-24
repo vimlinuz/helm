@@ -73,7 +73,7 @@ Estimated difficulty — Medium
 - [x] Reply to messages
 - [x] Quote selections
 - [x] Fork directly from messages
-- [ ] Bookmark messages
+- [x] Bookmark messages
 - [ ] Navigate the conversation timeline
 - [ ] Group consecutive tool calls
 - [ ] Expand or collapse grouped tool details

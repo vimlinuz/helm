@@ -321,7 +321,10 @@ fn transcript_row(
                             }),
                     )
                     .child(reply_button(workspace, key, i, "You", example))
-                    .when(!example, |row| row.child(fork_button(workspace, key, i)))
+                    .when(!example, |row| {
+                        row.child(bookmark_button(workspace, key, i, cx))
+                            .child(fork_button(workspace, key, i))
+                    })
                     .child(copy_message(i, text))
             },
             cx,
@@ -370,7 +373,8 @@ fn transcript_row(
                     view.example.is_some(),
                 ))
                 .when(view.example.is_none(), |row| {
-                    row.child(fork_button(workspace, key, i))
+                    row.child(bookmark_button(workspace, key, i, cx))
+                        .child(fork_button(workspace, key, i))
                 })
                 .child(copy_message(i, markdown)),
             cx,
@@ -421,6 +425,33 @@ fn transcript_row(
                 .rounded(theme::CONTROL_RADIUS)
         })
         .child(row)
+}
+
+fn bookmark_button(workspace: &Entity<Workspace>, key: ThreadKey, i: usize, cx: &App) -> Button {
+    let marked = workspace.read(cx).nav.thread_at(key).bookmarks.contains(&i);
+    let owner = workspace.clone();
+    Button::new(("bookmark", i))
+        .compact()
+        .ghost()
+        .label(if marked { "★" } else { "☆" })
+        .tooltip(if marked {
+            "Remove bookmark"
+        } else {
+            "Bookmark message"
+        })
+        .on_click(move |_, _, cx| {
+            owner.update(cx, |s, cx| {
+                let thread = s.nav.thread_mut(key);
+                if i >= thread.entries.len() {
+                    return;
+                }
+                if !thread.bookmarks.insert(i) {
+                    thread.bookmarks.remove(&i);
+                }
+                s.save_session();
+                cx.notify();
+            })
+        })
 }
 
 fn fork_button(workspace: &Entity<Workspace>, key: ThreadKey, index: usize) -> Button {
