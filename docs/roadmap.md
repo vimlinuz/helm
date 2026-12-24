@@ -61,7 +61,7 @@ Estimated difficulty — Medium
 - [x] Switch themes
 - [x] Recent commands
 - [x] Shortcut hints
-- [ ] Full keyboard navigation
+- [x] Full keyboard navigation
 
 ## 3. Chat and conversation experience
 
