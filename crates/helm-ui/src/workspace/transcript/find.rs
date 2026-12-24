@@ -212,15 +212,18 @@ impl TranscriptView {
             }
         }
         self.scroller.update(cx, |s, cx| {
+            let follow = s.is_following_tail();
             if added > 0 {
                 s.append(added, cx);
+            } else if let Some(last) = entries.len().checked_sub(1) {
+                s.remeasure_items(last..last + 1, cx);
             }
             if let Some(i) = first_hit {
                 if matches!(entries[i], Entry::Tool { .. }) && self.expanded.insert(i) {
                     s.remeasure_items(i..i + 1, cx);
                 }
                 s.scroll_to_item(i, cx);
-            } else if !searching {
+            } else if follow && !searching {
                 s.scroll_to_end(cx);
             }
             cx.notify();

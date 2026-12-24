@@ -35,7 +35,7 @@ Estimated difficulty — Easy
 - [x] Copy relative file paths from diffs
 - [x] Search the current conversation with Ctrl+F
 - [x] Jump to the previous or next match
-- [ ] Scroll to the latest message
+- [x] Scroll to the latest message
 - [ ] Desktop notifications
 - [ ] Unread thread indicators
 - [ ] Adjustable font size

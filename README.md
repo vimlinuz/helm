@@ -53,6 +53,9 @@ uses its 2.5 API and its configured permission policy. Helm supports one-time
 permission decisions. Interactive OpenCode forms are currently unsupported.
 See the [validation notes](docs/progress.md) for the live test results.
 
+Scroll up to read earlier messages while a reply streams. Click **Latest**
+to return to the newest message and follow incoming replies.
+
 ## Compose a prompt
 
 Use the expand icon for longer drafts. Enter inserts a newline in the expanded
