@@ -199,6 +199,35 @@ fn refresh_tail(hits: &mut Vec<usize>, entries: &[Entry], added: usize, query: &
 }
 
 impl TranscriptView {
+    pub(in crate::workspace) fn update_assistant_markdown(
+        &mut self,
+        entries: &[Entry],
+        cx: &mut Context<Workspace>,
+    ) {
+        for (index, entry) in entries.iter().enumerate().rev() {
+            let Entry::Assistant { markdown, .. } = entry else {
+                continue;
+            };
+            let markdown: SharedString = markdown.clone().into();
+            if self
+                .rendered_assistant_markdown
+                .get(&index)
+                .is_some_and(|rendered| rendered == &markdown)
+            {
+                break;
+            }
+            if let Some(state) = self.assistant_markdown.get(&index) {
+                state.update(cx, |state, cx| state.set_text(&markdown, cx));
+            } else {
+                let state = cx.new(|cx| TextViewState::markdown(&markdown, cx));
+                self.assistant_markdown.insert(index, state);
+            }
+            self.rendered_assistant_markdown.insert(index, markdown);
+            self.presentation_revision = self.presentation_revision.wrapping_add(1);
+            break;
+        }
+    }
+
     pub(in crate::workspace) fn update_transcript(
         &mut self,
         entries: &[Entry],
@@ -213,15 +242,26 @@ impl TranscriptView {
                 continue;
             };
             active_indices.insert(index);
+            let markdown: SharedString = markdown.clone().into();
+            if self
+                .rendered_assistant_markdown
+                .get(&index)
+                .is_some_and(|rendered| rendered == &markdown)
+            {
+                continue;
+            }
             if let Some(state) = self.assistant_markdown.get(&index) {
-                state.update(cx, |state, cx| state.set_text(markdown, cx));
+                state.update(cx, |state, cx| state.set_text(&markdown, cx));
             } else {
-                let markdown = markdown.clone();
                 let state = cx.new(|cx| TextViewState::markdown(&markdown, cx));
                 self.assistant_markdown.insert(index, state);
             }
+            self.rendered_assistant_markdown.insert(index, markdown);
+            self.presentation_revision = self.presentation_revision.wrapping_add(1);
         }
         self.assistant_markdown
+            .retain(|index, _| active_indices.contains(index));
+        self.rendered_assistant_markdown
             .retain(|index, _| active_indices.contains(index));
 
         self.prompts.extend(super::timeline::prompt_indices(
@@ -267,7 +307,6 @@ impl TranscriptView {
             } else if follow && !searching {
                 s.scroll_to_end();
             }
-            cx.notify();
         }
     }
 }

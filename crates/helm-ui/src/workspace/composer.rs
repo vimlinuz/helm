@@ -624,6 +624,7 @@ impl Workspace {
         let mut approval_requested = false;
         let mut done = false;
         let mut checkpoint = None;
+        let text_only = batch.iter().all(|event| matches!(event, Event::Text(_)));
         for event in batch {
             match event {
                 Event::Usage(usage) => {
@@ -730,7 +731,11 @@ impl Workspace {
                 cx,
             );
         }
-        view.update_transcript(&thread.entries, added, cx);
+        if text_only && added == 0 {
+            view.update_assistant_markdown(&thread.entries, cx);
+        } else {
+            view.update_transcript(&thread.entries, added, cx);
+        }
         if done
             && self.nav.selected_thread().is_some_and(|(k, _)| k == key)
             && let Some(panel) = &self.git_panel

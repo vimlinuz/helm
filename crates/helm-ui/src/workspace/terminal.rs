@@ -345,7 +345,7 @@ impl Workspace {
                     }
                     let _ = owner.update(cx, |this, cx| {
                         let term = cx.new(|cx| Terminal::new(path.clone(), Some(script), w, cx));
-                        cx.observe(&term, |_, _, cx| cx.notify()).detach();
+                        cx.observe(&term, |_, _, cx| {}).detach();
                         this.command_terms.insert(path.clone(), term);
                         this.terminal_open = true;
                         cx.notify();

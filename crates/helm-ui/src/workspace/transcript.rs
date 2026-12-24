@@ -30,6 +30,8 @@ pub(super) struct TranscriptView {
     jump: Option<usize>,
     pub(super) example: Option<Vec<Entry>>,
     assistant_markdown: HashMap<usize, Entity<TextViewState>>,
+    presentation_revision: u64,
+    rendered_assistant_markdown: HashMap<usize, SharedString>,
 }
 
 impl Workspace {
@@ -121,6 +123,8 @@ impl Workspace {
                 jump: None,
                 example: None,
                 assistant_markdown: HashMap::new(),
+                presentation_revision: 0,
+                rendered_assistant_markdown: HashMap::new(),
             });
         let preview = view.example.is_some();
         let count = view.example.as_ref().unwrap_or(&thread.entries).len();
