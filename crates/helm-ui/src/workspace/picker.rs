@@ -12,7 +12,7 @@ use helm_core::{
 use sidebar::ThreadKey;
 use std::{collections::HashSet, time::SystemTime};
 
-type Choice = (ProviderKind, String);
+pub(super) type Choice = (ProviderKind, String);
 const TABS: [&str; 4] = ["Favorites", "Recent", "Codex", "OpenCode"];
 fn index(kind: ProviderKind) -> usize {
     usize::from(kind == OpenCode)
@@ -190,11 +190,24 @@ impl Workspace {
     }
     fn choose(&mut self, choice: Choice, w: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &self.picker else { return };
-        let key = p.key;
+        self.select_model(p.key, choice, w, cx);
+    }
+
+    pub(super) fn select_model(
+        &mut self,
+        key: ThreadKey,
+        choice: Choice,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some((k, t)) = self.nav.selected_thread() else {
             return;
         };
         if key != k
+            || self
+                .transcripts
+                .get(&key)
+                .is_some_and(|v| v.example.is_some())
             || !allowed(!t.entries.is_empty(), t.provider, choice.0)
             || self.model(&choice).is_some_and(|m| m.disabled)
         {
@@ -222,12 +235,40 @@ impl Workspace {
         self.dismiss_picker(w, cx);
     }
     fn rows(&self, p: &Picker, q: &str) -> Vec<Row> {
-        let t = self.nav.thread_at(p.key);
+        self.model_rows(p.key, p.tab, q)
+    }
+
+    pub(super) fn palette_models(&self, key: ThreadKey) -> Vec<(String, Choice)> {
+        if self
+            .transcripts
+            .get(&key)
+            .is_some_and(|v| v.example.is_some())
+        {
+            return Vec::new();
+        }
+        [2, 3]
+            .into_iter()
+            .flat_map(|tab| self.model_rows(key, tab, ""))
+            .filter(|row| !row.disabled)
+            .map(|row| {
+                let choice = row.choice;
+                let name = self.name(&choice);
+                let mut label = format!("Model · {} · {name}", provider(choice.0));
+                if !choice.1.is_empty() && choice.1 != name {
+                    label.push_str(&format!(" · {}", choice.1));
+                }
+                (label, choice)
+            })
+            .collect()
+    }
+
+    fn model_rows(&self, key: ThreadKey, tab: usize, q: &str) -> Vec<Row> {
+        let t = self.nav.thread_at(key);
         let prefs = &self.nav.prefs;
         let mut rows = vec![];
         let mut push = |choice: Choice, group: String| {
             let disabled = self.model(&choice).is_some_and(|m| m.disabled);
-            if disabled && !prefs.show_disabled && p.tab >= 2 {
+            if disabled && !prefs.show_disabled && tab >= 2 {
                 return;
             }
             let locked = !allowed(!t.entries.is_empty(), t.provider, choice.0);
@@ -245,17 +286,17 @@ impl Workspace {
                 disabled: disabled || locked,
             });
         };
-        if q.is_empty() && p.tab == 0 {
+        if q.is_empty() && tab == 0 {
             for choice in &prefs.favorites {
                 push(choice.clone(), "Pinned across providers".into());
             }
-        } else if q.is_empty() && p.tab == 1 {
+        } else if q.is_empty() && tab == 1 {
             for (kind, id, _) in &prefs.recent {
                 push((*kind, id.clone()), "Recently selected".into());
             }
         } else {
             for kind in [Codex, OpenCode] {
-                if q.is_empty() && p.tab != 2 + index(kind) {
+                if q.is_empty() && tab != 2 + index(kind) {
                     continue;
                 }
                 if q.is_empty() {
