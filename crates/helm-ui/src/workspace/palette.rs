@@ -1,11 +1,70 @@
 use super::*;
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
-type Entry = (&'static str, Box<dyn Action>);
+struct Entry {
+    label: String,
+    search: String,
+    target: Target,
+}
+
+enum Target {
+    Command(Box<dyn Action>),
+}
+
+impl Entry {
+    fn new(label: String, target: Target) -> Self {
+        Self {
+            search: label.to_lowercase(),
+            label,
+            target,
+        }
+    }
+}
+
+// Exact labels, prefixes and substrings outrank gapped subsequences.
+fn score(label: &str, query: &str) -> Option<(u8, usize, usize)> {
+    if let Some(start) = label.find(query) {
+        let tier = if label == query {
+            0
+        } else if start == 0 {
+            1
+        } else {
+            2
+        };
+        return Some((tier, start, label.len()));
+    }
+    let mut rest = label;
+    let mut gaps = 0;
+    let mut start = 0;
+    for (i, ch) in query.chars().enumerate() {
+        let offset = rest.find(ch)?;
+        if i == 0 {
+            start = offset;
+        } else {
+            gaps += offset;
+        }
+        rest = &rest[offset + ch.len_utf8()..];
+    }
+    Some((3, gaps, start))
+}
+
+fn ranked(entries: &[Entry], query: &str) -> Vec<usize> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return (0..entries.len()).collect();
+    }
+    let mut hits: Vec<_> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, entry)| score(&entry.search, &query).map(|score| (score, i)))
+        .collect();
+    hits.sort_unstable();
+    hits.into_iter().map(|(_, i)| i).collect()
+}
 
 fn commands(has_project: bool, has_thread: bool) -> Vec<Entry> {
-    let mut items: Vec<Entry> = vec![
+    let mut items: Vec<(&str, Box<dyn Action>)> = vec![
         ("Add project", Box::new(AddProject)),
         ("Search threads", Box::new(SearchThreads)),
         ("Show active agents", Box::new(ActiveAgents)),
@@ -29,6 +88,9 @@ fn commands(has_project: bool, has_thread: bool) -> Vec<Entry> {
         items.push(("Rename thread", Box::new(RenameThread)));
     }
     items
+        .into_iter()
+        .map(|(label, action)| Entry::new(label.into(), Target::Command(action)))
+        .collect()
 }
 
 impl Workspace {
@@ -44,21 +106,35 @@ impl Workspace {
         let state = cx.new(|cx| CommandState::new(w, cx));
         let input = state.clone();
         let focus = self.focus.clone();
+        let results = Rc::new(RefCell::new(Rc::new(ranked(&entries, ""))));
         w.open_dialog(cx, move |dialog, _, _| {
+            let visible = results.borrow().clone();
+            let results = results.clone();
+            let source = entries.clone();
             let focus = focus.clone();
             let commands = entries.clone();
             // Dispatch on the workspace after dismissal. The dialog owns keyboard focus.
             let list = Command::new(&state)
                 .placeholder("Search commands")
                 .max_h(px(320.))
+                .filterable(false)
+                .on_query(move |query, w, _| {
+                    *results.borrow_mut() = Rc::new(ranked(&source, query));
+                    w.refresh();
+                })
                 .items(
-                    entries
+                    visible
                         .iter()
-                        .map(|(label, _)| CommandItem::new().label(*label)),
+                        .map(|&i| CommandItem::new().label(entries[i].label.clone())),
                 )
                 .on_confirm(move |index, w, cx| {
+                    let Some(&i) = visible.get(index.row) else {
+                        return;
+                    };
                     w.close_dialog(cx);
-                    focus.dispatch_action(commands[index.row].1.as_ref(), w, cx);
+                    match &commands[i].target {
+                        Target::Command(action) => focus.dispatch_action(action.as_ref(), w, cx),
+                    }
                 });
             dialog
                 .title("Command palette")
@@ -73,21 +149,37 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::commands;
+    use super::{commands, ranked, score};
+    #[test]
+    fn fuzzy_search_preserves_order_and_maps_to_original_commands() {
+        let entries = commands(true, true);
+        assert_eq!(
+            ranked(&entries, " "),
+            (0..entries.len()).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            entries[ranked(&entries, " OpStg ")[0]].label,
+            "Open settings"
+        );
+        assert!(score("settings", "set").unwrap() < score("reset", "set").unwrap());
+        assert!(score("café menu", "féu").is_some());
+        assert!(ranked(&entries, "zzzz").is_empty());
+    }
+
     #[test]
     fn palette_limits_commands_to_the_current_context() {
         let available = |project, thread| {
             commands(project, thread)
                 .into_iter()
-                .map(|(label, _)| label)
+                .map(|entry| entry.label)
                 .collect::<Vec<_>>()
         };
         let empty = available(false, false);
-        assert!(empty.contains(&"Add project"));
-        assert!(!empty.contains(&"New thread"));
+        assert!(empty.contains(&"Add project".into()));
+        assert!(!empty.contains(&"New thread".into()));
         let project = available(true, false);
-        assert!(project.contains(&"New thread"));
-        assert!(!project.contains(&"Rename thread"));
-        assert!(available(true, true).contains(&"Rename thread"));
+        assert!(project.contains(&"New thread".into()));
+        assert!(!project.contains(&"Rename thread".into()));
+        assert!(available(true, true).contains(&"Rename thread".into()));
     }
 }
