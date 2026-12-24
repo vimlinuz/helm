@@ -5,8 +5,9 @@ use std::{
     io::{Read, Write},
     path::PathBuf,
     thread,
+    time::Duration,
 };
-use tokio::sync::mpsc;
+use tokio::sync::mpsc::{self, error::TryRecvError};
 
 enum Input {
     Bytes(Vec<u8>),
@@ -47,25 +48,26 @@ fn shell(
             }
         }
     });
-    while let Some(event) = input.blocking_recv() {
-        match event {
-            Input::Bytes(bytes) => {
-                if writer
-                    .write_all(&bytes)
-                    .and_then(|_| writer.flush())
-                    .is_err()
-                {
-                    break;
-                }
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        match input.try_recv() {
+            Ok(Input::Bytes(bytes)) => {
+                let _ = writer.write_all(&bytes).and_then(|_| writer.flush());
             }
-            Input::Resize(size) => {
+            Ok(Input::Resize(size)) => {
                 let _ = pair.master.resize(size);
             }
+            Err(TryRecvError::Empty) => thread::sleep(Duration::from_millis(20)),
+            Err(TryRecvError::Disconnected) => break None,
         }
-    }
+    };
     drop(writer);
     drop(pair.master);
-    if child.try_wait()?.is_none() {
+    if let Some(status) = status {
+        return Ok(status.exit_code());
+    } else {
         let _ = child.kill();
     }
     Ok(child.wait()?.exit_code())
@@ -367,12 +369,36 @@ impl Workspace {
         let path = project.path.clone();
         self.terminal_open = !self.terminal_open;
         if self.terminal_open {
+            let is_shell = !self.command_terms.contains_key(&path);
+            let observed_path = path.clone();
             let term = self.command_terms.get(&path).cloned().unwrap_or_else(|| {
                 self.shells
                     .entry(path.clone())
                     .or_insert_with(|| cx.new(|cx| Terminal::new(path, None, w, cx)))
                     .clone()
             });
+            if is_shell {
+                cx.observe(&term, move |this, term, cx| {
+                    if term.read(cx).input.is_none()
+                        && this
+                            .shells
+                            .get(&observed_path)
+                            .is_some_and(|current| current.entity_id() == term.entity_id())
+                    {
+                        this.shells.remove(&observed_path);
+                        if this
+                            .nav
+                            .current()
+                            .project()
+                            .is_some_and(|project| project.path == observed_path)
+                        {
+                            this.terminal_open = false;
+                        }
+                        cx.notify();
+                    }
+                })
+                .detach();
+            }
             w.focus(&term.read(cx).focus.clone(), cx);
         } else {
             w.focus(&self.focus, cx);
