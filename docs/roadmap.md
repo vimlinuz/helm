@@ -76,7 +76,7 @@ Estimated difficulty — Medium
 - [x] Bookmark messages
 - [x] Navigate the conversation timeline
 - [x] Group consecutive tool calls
-- [ ] Expand or collapse grouped tool details
+- [x] Expand or collapse grouped tool details
 - [ ] Display provider-supplied reasoning summaries
 - [ ] Show tool execution duration
 - [ ] Show tokens per turn
