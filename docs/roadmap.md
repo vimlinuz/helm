@@ -38,7 +38,7 @@ Estimated difficulty — Easy
 - [x] Scroll to the latest message
 - [x] Desktop notifications
 - [x] Unread thread indicators
-- [ ] Adjustable font size
+- [x] Adjustable font size
 - [ ] UI zoom controls
 - [ ] Recent projects menu
 - [ ] Open a project in an external editor

@@ -39,6 +39,7 @@ pub(super) struct Navigation {
     pub(super) panel: Option<Panel>,
     error: Option<String>,
     show_times: bool,
+    pub(super) font_delta: i8,
     light: bool,
     pub(super) opencode_model: String,
     pub(super) prefs: helm_core::ModelPreferences,
@@ -155,6 +156,7 @@ impl Navigation {
             panel: None,
             error: None,
             show_times: session.show_times,
+            font_delta: session.font_delta.clamp(-3, 9),
             light: session.light,
             prefs: session.picker,
             opencode_model: session.opencode_model,
@@ -197,6 +199,7 @@ impl Workspace {
             spaces,
             active: self.nav.active,
             show_times: self.nav.show_times,
+            font_delta: self.nav.font_delta,
             light: self.nav.light,
             picker: self.nav.prefs.clone(),
             opencode_model: self.nav.opencode_model.clone(),
@@ -622,6 +625,47 @@ impl Workspace {
         })
     }
 
+    fn adjust_font(&mut self, step: i8, cx: &mut Context<Self>) {
+        self.nav.font_delta = if step == 0 {
+            0
+        } else {
+            (self.nav.font_delta + step).clamp(-3, 9)
+        };
+        self.refresh_sizes(cx);
+    }
+
+    fn refresh_sizes(&self, cx: &mut Context<Self>) {
+        for view in self.transcripts.values() {
+            view.scroller.update(cx, |s, cx| s.remeasure(cx));
+        }
+        self.save_session();
+        cx.notify();
+    }
+
+    fn size_control(
+        id: &'static str,
+        label: &'static str,
+        value: String,
+        adjust: fn(&mut Self, i8, &mut Context<Self>),
+        cx: &Context<Self>,
+    ) -> Div {
+        h_flex()
+            .gap(px(4.))
+            .child(div().flex_1().child(label))
+            .children(
+                [(-1, "−".to_owned()), (0, value), (1, "+".to_owned())]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (step, text))| {
+                        Button::new((id, i))
+                            .compact()
+                            .label(text)
+                            .tooltip(format!("{} {label}", ["Decrease", "Reset", "Increase"][i]))
+                            .on_click(cx.listener(move |s, _, _, cx| adjust(s, step, cx)))
+                    }),
+            )
+    }
+
     fn panel(&self, panel: Panel, cx: &Context<Self>) -> impl IntoElement {
         let title = match panel {
             Panel::Project => "Add project".into(),
@@ -715,6 +759,13 @@ impl Workspace {
                     .on_click(cx.listener(|s, _, _, cx| s.toggle_theme(cx))),
             );
             return content
+                .child(Self::size_control(
+                    "font",
+                    "Chat font",
+                    format!("{} px", 15 + self.nav.font_delta),
+                    Self::adjust_font,
+                    cx,
+                ))
                 .child(
                     Button::new("times")
                         .compact()

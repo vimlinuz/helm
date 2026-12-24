@@ -234,6 +234,7 @@ fn transcript_row(
         .example
         .as_ref()
         .unwrap_or(&this.nav.thread_at(key).entries);
+    let font = 15. + f32::from(this.nav.font_delta);
     let selected = view.find.as_ref().and_then(find::Find::current) == Some(i);
     let row = match &entries[i] {
         Entry::User { detail, text } => message(
@@ -302,6 +303,9 @@ fn transcript_row(
             },
         ))
         .when(i + 1 == entries.len(), |d| d.pb(px(20.)))
+        .when(!matches!(entries[i], Entry::Tool { .. }), |d| {
+            d.text_size(px(font)).line_height(px(font + 8.))
+        })
         .when(selected, |d| {
             d.bg(cx.theme().primary.opacity(0.12))
                 .rounded(theme::CONTROL_RADIUS)
@@ -319,11 +323,16 @@ fn message(
     cx: &App,
 ) -> AnyElement {
     let c = &cx.theme().colors;
-    let mut meta = h_flex().gap(px(8.)).text_color(c.muted_foreground).child(
-        div()
-            .when(assistant, |d| d.text_color(c.primary))
-            .child(author),
-    );
+    let mut meta = h_flex()
+        .text_size(px(13.))
+        .line_height(px(20.))
+        .gap(px(8.))
+        .text_color(c.muted_foreground)
+        .child(
+            div()
+                .when(assistant, |d| d.text_color(c.primary))
+                .child(author),
+        );
     if !detail.is_empty() {
         meta = meta.child(detail.to_owned());
     }
@@ -340,7 +349,7 @@ fn message(
             d.pb(px(16.)).border_b_1().border_color(c.border)
         })
         .child(meta)
-        .child(div().text_size(px(15.)).line_height(px(23.)).child(body))
+        .child(body)
         .into_any_element()
 }
 
