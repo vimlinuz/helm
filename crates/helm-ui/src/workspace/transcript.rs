@@ -582,8 +582,17 @@ fn message(
     if !detail.is_empty() {
         meta = meta.child(div().min_w_0().truncate().child(detail.to_owned()));
     }
-    let meta = meta.child(actions);
-    let column = v_flex().w_full().min_w_0().gap(px(4.));
+    let meta = meta.child(
+        div()
+            .invisible()
+            .group_hover("chat-message", |d| d.visible())
+            .child(actions),
+    );
+    let column = v_flex()
+        .group("chat-message")
+        .w_full()
+        .min_w_0()
+        .gap(px(4.));
     if assistant {
         // Keep full width for Markdown tables and scrollable code blocks.
         column.child(meta).child(body).into_any_element()
