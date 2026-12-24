@@ -32,6 +32,7 @@ actions!(
         RenameThread,
         AddProject,
         SearchThreads,
+        FindConversation,
         Settings,
         CancelPanel
     ]
@@ -50,6 +51,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f2", RenameThread, None),
         KeyBinding::new("ctrl-n", NewThread, None),
         KeyBinding::new("ctrl-o", AddProject, None),
+        KeyBinding::new("ctrl-f", FindConversation, None),
         KeyBinding::new("ctrl-shift-f", SearchThreads, None),
         KeyBinding::new("ctrl-,", Settings, None),
         KeyBinding::new("escape", CancelPanel, None),
@@ -313,6 +315,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NewThread, w, cx| this.new_thread(w, cx)))
             .on_action(cx.listener(|this, _: &AddProject, w, cx| this.show(Panel::Project, w, cx)))
             .on_action(cx.listener(|this, _: &Settings, w, cx| this.show(Panel::Settings, w, cx)))
+            .on_action(cx.listener(|this, _: &FindConversation, w, cx| this.open_find(w, cx)))
             .on_action(cx.listener(|this, _: &SearchThreads, w, cx| this.search_threads(w, cx)))
             .on_action(cx.listener(|this, _: &CancelPanel, w, cx| this.cancel(w, cx)))
             .on_action(cx.listener(Self::toggle_changes))

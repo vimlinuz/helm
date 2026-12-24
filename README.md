@@ -90,6 +90,7 @@ Resolve divergent branches with Git in the terminal.
 | --- | --- |
 | Ctrl+Shift+A | Active agents |
 | Ctrl+Shift+W | Project worktrees |
+| Ctrl+F | Find in conversation. Enter and Shift+Enter cycle matching rows. Esc closes search. |
 | Ctrl+Shift+F | Find a thread |
 | Ctrl+B / Ctrl+Shift+B | Toggle projects / changes |
 | Ctrl+` | Toggle the project terminal |

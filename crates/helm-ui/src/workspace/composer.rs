@@ -231,10 +231,7 @@ impl Workspace {
             thread.updated = SystemTime::now();
             thread.activity = Activity::Running;
         }
-        view.scroller.update(cx, |s, cx| {
-            s.append(count, cx);
-            s.scroll_to_end(cx);
-        });
+        view.update_transcript(&self.nav.thread_at(key).entries, count, cx);
 
         cx.notify();
     }
@@ -301,11 +298,8 @@ impl Workspace {
                     .into(),
             });
             thread.activity = Activity::Idle;
-            if let Some(view) = self.transcripts.get(&key) {
-                view.scroller.update(cx, |s, cx| {
-                    s.append(1, cx);
-                    s.scroll_to_end(cx);
-                });
+            if let Some(view) = self.transcripts.get_mut(&key) {
+                view.update_transcript(&thread.entries, 1, cx);
             }
             self.save_session();
             cx.notify();
@@ -551,13 +545,7 @@ impl Workspace {
         }
         thread.updated = SystemTime::now();
         let added = thread.entries.len() - before;
-        view.scroller.update(cx, |s, cx| {
-            if added > 0 {
-                s.append(added, cx);
-            }
-            s.scroll_to_end(cx);
-            cx.notify();
-        });
+        view.update_transcript(&thread.entries, added, cx);
         if done
             && self.nav.selected_thread().is_some_and(|(k, _)| k == key)
             && let Some(panel) = &self.git_panel
