@@ -60,7 +60,7 @@ Estimated difficulty — Medium
 - [x] Run terminal commands
 - [x] Switch themes
 - [x] Recent commands
-- [ ] Shortcut hints
+- [x] Shortcut hints
 - [ ] Full keyboard navigation
 
 ## 3. Chat and conversation experience

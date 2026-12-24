@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
+use gpui_kit::component::kbd::Kbd;
 use std::{cell::RefCell, rc::Rc};
 
 #[derive(Default)]
@@ -46,6 +47,27 @@ enum Target {
 }
 
 impl Entry {
+    fn row(&self, focus: &FocusHandle, w: &Window) -> CommandItem {
+        let label = if self.recent {
+            format!("{}  ·  Recent", self.label)
+        } else {
+            self.label.clone()
+        };
+        // Attaching the action to CommandItem would dispatch it before dismissal.
+        if let Target::Command(action) = &self.target
+            && let Some(binding) = Kbd::binding_for_action_in(action.as_ref(), focus, w)
+        {
+            return CommandItem::new().child(move |_, _| {
+                h_flex()
+                    .w_full()
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                    .child(binding.clone())
+            });
+        }
+        CommandItem::new().label(label)
+    }
+
     fn new(label: String, target: Target) -> Self {
         Self {
             recent: false,
@@ -233,7 +255,7 @@ impl Workspace {
         let input = state.clone();
         let focus = self.focus.clone();
         let results = Rc::new(RefCell::new(Rc::new(ranked(&entries, ""))));
-        w.open_dialog(cx, move |dialog, _, _| {
+        w.open_dialog(cx, move |dialog, w, _| {
             let owner = owner.clone();
             let visible = results.borrow().clone();
             let results = results.clone();
@@ -249,14 +271,7 @@ impl Workspace {
                     *results.borrow_mut() = Rc::new(ranked(&source, query));
                     w.refresh();
                 })
-                .items(visible.iter().map(|&i| {
-                    let entry = &entries[i];
-                    CommandItem::new().label(if entry.recent {
-                        format!("{}  ·  Recent", entry.label)
-                    } else {
-                        entry.label.clone()
-                    })
-                }))
+                .items(visible.iter().map(|&i| entries[i].row(&focus, w)))
                 .on_confirm(move |index, w, cx| {
                     let Some(&i) = visible.get(index.row) else {
                         return;
