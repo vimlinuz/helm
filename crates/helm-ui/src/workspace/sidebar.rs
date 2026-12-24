@@ -752,7 +752,8 @@ impl Workspace {
                     for (label, keys) in [
                         ("Project", "Ctrl+O"),
                         ("Thread", "Ctrl+N"),
-                        ("Search", "Ctrl+Shift+F"),
+                        ("Search threads", "Ctrl+Shift+F"),
+                        ("Find in conversation", "Ctrl+F"),
                         ("Agents", "Ctrl+Shift+A"),
                         ("Worktrees", "Ctrl+Shift+W"),
                         ("Terminal", "Ctrl+`"),

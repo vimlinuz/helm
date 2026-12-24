@@ -33,8 +33,8 @@ Estimated difficulty — Easy
 
 - [x] Copy tool output
 - [x] Copy relative file paths from diffs
-- [ ] Search the current conversation with Ctrl+F
-- [ ] Jump to the previous or next match
+- [x] Search the current conversation with Ctrl+F
+- [x] Jump to the previous or next match
 - [ ] Scroll to the latest message
 - [ ] Desktop notifications
 - [ ] Unread thread indicators

@@ -1,3 +1,4 @@
+mod find;
 use super::*;
 use gpui_kit::component::{
     clipboard::Clipboard,
@@ -15,6 +16,7 @@ pub(super) struct TranscriptView {
     pub(super) composer: Composer,
     pub(super) scroller: Entity<MessageScrollerState>,
     expanded: HashSet<usize>,
+    find: Option<find::Find>,
     pub(super) example: Option<Vec<Entry>>,
 }
 
@@ -59,6 +61,7 @@ impl Workspace {
                 composer: Composer::new(key, thread.draft.clone(), window, cx),
                 scroller: cx.new(|cx| MessageScrollerState::new(thread.entries.len(), cx)),
                 expanded: HashSet::new(),
+                find: None,
                 example: None,
             });
         let preview = view.example.is_some();
@@ -136,6 +139,16 @@ impl Workspace {
                     .text_color(color)
                     .child(format!("{provider} · {status}")),
             )
+            .when(count > 0, |row| {
+                row.child(
+                    Button::new("find-conversation")
+                        .compact()
+                        .ghost()
+                        .icon(IconName::Search)
+                        .tooltip("Find in conversation (Ctrl+F)")
+                        .on_click(cx.listener(|s, _, w, cx| s.open_find(w, cx))),
+                )
+            })
             .when(preview, |row| {
                 row.child(
                     close_button("close-example", cx)
@@ -143,6 +156,7 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let view = this.transcripts.get_mut(&key).unwrap();
                             view.example = None;
+                            view.find = None;
                             view.composer.close_example();
                             view.expanded.clear();
                             view.scroller.update(cx, |s, cx| s.reset(0, cx));
@@ -150,6 +164,10 @@ impl Workspace {
                         })),
                 )
             });
+        let bar = view
+            .find
+            .as_ref()
+            .map(|f| f.bar(key, cx).into_any_element());
         let footer = self.composer(key, cx);
         let pane = v_flex().size_full().child(header);
         if self.transcripts[&key].composer.draft.expanded {
@@ -181,6 +199,7 @@ impl Workspace {
                 .child(footer)
                 .into_any_element();
         }
+        let pane = pane.children(bar);
         let workspace = cx.entity();
         pane.child(
             div().flex_1().min_h_0().child(
@@ -213,6 +232,7 @@ fn transcript_row(
         .example
         .as_ref()
         .unwrap_or(&this.nav.thread_at(key).entries);
+    let selected = view.find.as_ref().and_then(find::Find::current) == Some(i);
     let row = match &entries[i] {
         Entry::User { detail, text } => message(
             "Developer",
@@ -280,6 +300,10 @@ fn transcript_row(
             },
         ))
         .when(i + 1 == entries.len(), |d| d.pb(px(20.)))
+        .when(selected, |d| {
+            d.bg(cx.theme().primary.opacity(0.12))
+                .rounded(theme::CONTROL_RADIUS)
+        })
         .child(row)
 }
 
