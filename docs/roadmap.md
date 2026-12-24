@@ -54,7 +54,7 @@ Estimated difficulty — Medium
 - [x] Fuzzy command search
 - [x] Switch projects and workspaces
 - [x] Switch threads
-- [ ] Search files
+- [x] Search files
 - [ ] Switch providers and models
 - [ ] Run Git commands
 - [ ] Run terminal commands

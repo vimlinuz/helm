@@ -9,6 +9,7 @@ struct Entry {
 }
 
 enum Target {
+    File(std::path::PathBuf),
     Thread(sidebar::ThreadKey),
     Location(usize, Option<usize>),
     Command(Box<dyn Action>),
@@ -51,16 +52,23 @@ fn score(label: &str, query: &str) -> Option<(u8, usize, usize)> {
     Some((3, gaps, start))
 }
 
+// The command widget measures every row, including those outside the viewport.
+const MAX_RESULTS: usize = 100;
+
 fn ranked(entries: &[Entry], query: &str) -> Vec<usize> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
-        return (0..entries.len()).collect();
+        return (0..entries.len().min(MAX_RESULTS)).collect();
     }
     let mut hits: Vec<_> = entries
         .iter()
         .enumerate()
         .filter_map(|(i, entry)| score(&entry.search, &query).map(|score| (score, i)))
         .collect();
+    if hits.len() > MAX_RESULTS {
+        hits.select_nth_unstable(MAX_RESULTS);
+        hits.truncate(MAX_RESULTS);
+    }
     hits.sort_unstable();
     hits.into_iter().map(|(_, i)| i).collect()
 }
@@ -137,6 +145,13 @@ fn locations(spaces: &[helm_core::navigation::Workspace]) -> Vec<Entry> {
     entries
 }
 
+fn file_entry(path: &std::path::Path) -> Entry {
+    Entry::new(
+        format!("File · {}", path.display()),
+        Target::File(path.to_owned()),
+    )
+}
+
 impl Workspace {
     pub(super) fn open_palette(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if w.has_active_dialog(cx) {
@@ -148,6 +163,13 @@ impl Workspace {
             self.nav.selected_thread().is_some(),
         );
         entries.extend(locations(self.nav.spaces()));
+        if let Some((repo, _)) = self
+            .git_panel
+            .as_ref()
+            .and_then(|panel| panel.read(cx).context())
+        {
+            entries.extend(repo.files.iter().map(|path| file_entry(path)));
+        }
         let entries = Rc::new(entries);
         let owner = cx.weak_entity();
         let state = cx.new(|cx| CommandState::new(w, cx));
@@ -163,7 +185,7 @@ impl Workspace {
             let commands = entries.clone();
             // Dispatch on the workspace after dismissal. The dialog owns keyboard focus.
             let list = Command::new(&state)
-                .placeholder("Search commands, workspaces, projects and threads")
+                .placeholder("Search commands, workspaces, projects, threads or files")
                 .max_h(px(320.))
                 .filterable(false)
                 .on_query(move |query, w, _| {
@@ -181,6 +203,9 @@ impl Workspace {
                     };
                     w.close_dialog(cx);
                     match &commands[i].target {
+                        Target::File(path) => {
+                            let _ = owner.update(cx, |this, cx| this.preview_file(path, w, cx));
+                        }
                         Target::Thread(key) => {
                             let _ = owner.update(cx, |this, cx| this.switch_thread(*key, w, cx));
                         }
@@ -206,6 +231,18 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Target, commands, locations, ranked, score};
+    #[test]
+    fn file_results_keep_their_paths_beyond_the_display_limit() {
+        let files: Vec<_> = (0..200)
+            .map(|i| super::file_entry(std::path::Path::new(&format!("src/module-{i}.rs"))))
+            .collect();
+        assert_eq!(ranked(&files, "module").len(), super::MAX_RESULTS);
+        let hit = ranked(&files, "mod199rs")[0];
+        assert!(
+            matches!(&files[hit].target, Target::File(path) if path == std::path::Path::new("src/module-199.rs"))
+        );
+    }
+
     #[test]
     fn threads_keep_indices_across_deletions_and_archives() {
         let mut space = helm_core::navigation::Workspace::new("Work".into());

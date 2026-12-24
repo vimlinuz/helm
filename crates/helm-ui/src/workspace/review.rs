@@ -10,6 +10,27 @@ use helm_core::git::{self, Action, Change, Repository};
 use std::path::PathBuf;
 
 impl Workspace {
+    pub(super) fn preview_file(
+        &mut self,
+        path: &std::path::Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(panel) = &self.git_panel else {
+            return;
+        };
+        if panel.read(cx).busy {
+            w.push_notification("Git is refreshing. Try again in a moment.", cx);
+            return;
+        }
+        if !panel.update(cx, |panel, cx| panel.preview_path(path, w, cx)) {
+            w.push_notification("File no longer listed. Refresh the repository.", cx);
+            return;
+        }
+        self.review = true;
+        self.cancel(w, cx);
+    }
+
     pub(super) fn review_panel(&mut self, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(project) = self.nav.current().project() else {
             self.git_panel = None;
@@ -56,6 +77,42 @@ pub(super) struct Review {
 }
 
 impl Review {
+    fn set_files_mode(&mut self, files: bool, cx: &mut Context<Self>) {
+        self.files = files;
+        self.scroll.set_offset(Point::default());
+        self.diff.update(cx, |d, cx| {
+            d.set_mode(
+                if !files && self.split {
+                    DiffMode::Split
+                } else {
+                    DiffMode::Unified
+                },
+                cx,
+            )
+        });
+    }
+
+    fn preview_path(
+        &mut self,
+        path: &std::path::Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(index) = self
+            .repo
+            .as_ref()
+            .and_then(|repo| repo.files.binary_search_by(|p| p.as_path().cmp(path)).ok())
+        else {
+            return false;
+        };
+        self.set_files_mode(true, cx);
+        self.filter.update(cx, |input, cx| {
+            input.set_value(path.display().to_string(), w, cx)
+        });
+        self.select(Some(index), cx);
+        true
+    }
+
     pub(super) fn context(&self) -> Option<(&Repository, Option<&Change>)> {
         let repo = self.repo.as_ref()?;
         Some((
@@ -253,18 +310,7 @@ impl Review {
                                 if this.files == files {
                                     return;
                                 }
-                                this.files = files;
-                                this.scroll.set_offset(Point::default());
-                                this.diff.update(cx, |d, cx| {
-                                    d.set_mode(
-                                        if !files && this.split {
-                                            DiffMode::Split
-                                        } else {
-                                            DiffMode::Unified
-                                        },
-                                        cx,
-                                    )
-                                });
+                                this.set_files_mode(files, cx);
                                 this.select((!files).then_some(0), cx);
                             })),
                     ),

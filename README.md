@@ -62,6 +62,10 @@ Use **UI zoom** in Settings or Ctrl+= and Ctrl+- to scale the interface from 80%
 
 Press Ctrl+K to search commands. Type letters in order, such as `opstg` for Open settings. Use the arrow keys and Enter to
 run a command. Escape clears the search, then closes the palette.
+Search across workspaces, project paths and thread titles, including archived
+threads. Select a file from the active Git repository to preview it in Files.
+The palette shows up to 100 results from the last Git refresh. Narrow the query
+to find more matches or refresh Changes after external edits.
 
 Press Ctrl+O for the five most recently used projects in this workspace. Opening a thread also updates the list.
 
