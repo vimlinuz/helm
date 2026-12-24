@@ -249,6 +249,7 @@ mod tests {
         t.entries.push(Entry::User {
             tokens: Some(helm_core::provider::TurnTokens {
                 input: 53,
+                cost_microusd: Some(25000),
                 output: 12,
             }),
             detail: String::new(),
@@ -281,7 +282,7 @@ mod tests {
         assert_eq!(thread.id, id);
         assert_eq!(thread.bookmarks, [0].into());
         assert!(
-            matches!(thread.entries[0], Entry::User {tokens: Some(t),..} if t.input==53 && t.output==12)
+            matches!(thread.entries[0], Entry::User {tokens: Some(t),..} if t.input==53 && t.output==12 && t.cost_microusd==Some(25000))
         );
         assert_eq!(thread.attachments[0], std::path::Path::new("/tmp/test.md"));
         assert_eq!(thread.queue[0].text, "next");

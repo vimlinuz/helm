@@ -269,6 +269,15 @@ impl Workspace {
     }
 }
 
+fn turn_usage(t: helm_core::provider::TurnTokens) -> String {
+    let mut label = format!("{} in · {} out tokens", t.input, t.output);
+    if let Some(cost) = t.cost_microusd {
+        let digits = if cost.is_multiple_of(10_000) { 2 } else { 6 };
+        label.push_str(&format!(" · ${:.*}", digits, cost as f64 / 1_000_000.));
+    }
+    label
+}
+
 fn transcript_row(
     workspace: &Entity<Workspace>,
     key: ThreadKey,
@@ -333,9 +342,7 @@ fn transcript_row(
                 let enabled = this.can_edit_message(key, cx);
                 h_flex()
                     .gap(px(4.))
-                    .when_some(*tokens, |row, t| {
-                        row.child(format!("{} in · {} out tokens", t.input, t.output))
-                    })
+                    .when_some(*tokens, |row, t| row.child(turn_usage(t)))
                     .child(
                         Button::new(("edit-message", i))
                             .ghost()
