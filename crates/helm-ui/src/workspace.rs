@@ -1,4 +1,5 @@
 mod composer;
+mod editor;
 mod picker;
 mod review;
 mod sidebar;
@@ -33,6 +34,7 @@ actions!(
         AddProject,
         SearchThreads,
         FindConversation,
+        OpenEditor,
         ZoomIn,
         ZoomOut,
         ResetZoom,
@@ -58,6 +60,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-+", ZoomIn, None),
         KeyBinding::new("ctrl--", ZoomOut, None),
         KeyBinding::new("ctrl-0", ResetZoom, None),
+        KeyBinding::new("ctrl-shift-e", OpenEditor, None),
         KeyBinding::new("ctrl-f", FindConversation, None),
         KeyBinding::new("ctrl-shift-f", SearchThreads, None),
         KeyBinding::new("ctrl-,", Settings, None),
@@ -173,6 +176,17 @@ impl Workspace {
                         .child(self.breadcrumb()),
                 )
                 .child(div().flex_1())
+                .when(self.nav.current().project().is_some(), |bar| {
+                    bar.child(
+                        Button::new("open-editor")
+                            .compact()
+                            .ghost()
+                            .icon(gpui_kit::assets::IconName::ExternalLink)
+                            .accessibility_label("Open project in editor")
+                            .tooltip("Open project in editor (Ctrl+Shift+E)")
+                            .on_click(cx.listener(|s, _, w, cx| s.open_editor(w, cx))),
+                    )
+                })
                 .child(self.agents_button(cx))
                 .child(
                     Button::new("terminal")
@@ -305,6 +319,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|s, _: &ZoomIn, _, cx| s.adjust_zoom(1, cx)))
             .on_action(cx.listener(|s, _: &ZoomOut, _, cx| s.adjust_zoom(-1, cx)))
             .on_action(cx.listener(|s, _: &ResetZoom, _, cx| s.adjust_zoom(0, cx)))
+            .on_action(cx.listener(|s, _: &OpenEditor, w, cx| s.open_editor(w, cx)))
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(|this, _: &ToggleTheme, _, cx| this.toggle_theme(cx)))
             .on_action(cx.listener(|this, _: &ActiveAgents, w, cx| this.show(Panel::Agents, w, cx)))
