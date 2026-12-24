@@ -15,17 +15,24 @@ enum Input {
 
 fn shell(
     path: PathBuf,
+    script: Option<String>,
     size: PtySize,
     mut input: mpsc::Receiver<Input>,
     output: mpsc::Sender<Vec<u8>>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<u32, Box<dyn std::error::Error>> {
     if !path.is_dir() {
         return Err("Project directory unavailable".into());
     }
     let pair = native_pty_system().openpty(size)?;
-    let mut command = std::env::var_os("HELM_SHELL")
-        .map(CommandBuilder::new)
-        .unwrap_or_else(CommandBuilder::new_default_prog);
+    let mut command = if let Some(script) = script {
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", &script]);
+        cmd
+    } else {
+        std::env::var_os("HELM_SHELL")
+            .map(CommandBuilder::new)
+            .unwrap_or_else(CommandBuilder::new_default_prog)
+    };
     command.cwd(path);
     command.env("TERM", "xterm-256color");
     let mut reader = pair.master.try_clone_reader()?;
@@ -61,8 +68,7 @@ fn shell(
     if child.try_wait()?.is_none() {
         let _ = child.kill();
     }
-    let _ = child.wait();
-    Ok(())
+    Ok(child.wait()?.exit_code())
 }
 
 pub(super) struct Terminal {
@@ -85,15 +91,15 @@ impl Terminal {
     pub(super) fn visible_text(&self) -> String {
         self.screen.screen().contents()
     }
-    fn new(path: PathBuf, w: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(path: PathBuf, script: Option<String>, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let size = dimensions(w);
         let (tx, input) = mpsc::channel(256);
         let (output, mut rx) = mpsc::channel::<Vec<u8>>(32);
         let (exit, status) = tokio::sync::oneshot::channel();
         thread::spawn(move || {
-            let result = shell(path, size, input, output)
-                .err()
-                .map(|e| e.to_string());
+            let result = shell(path, script, size, input, output)
+                .map(|code| format!("Exited with status {code}"))
+                .unwrap_or_else(|e| e.to_string());
             let _ = exit.send(result);
         });
         cx.spawn(async move |this, cx| {
@@ -119,7 +125,7 @@ impl Terminal {
                 this.error = Some("Shell exited".into());
                 cx.notify();
             });
-            if let Ok(Some(message)) = status.await {
+            if let Ok(message) = status.await {
                 let _ = this.update(cx, |this, cx| {
                     this.error = Some(message);
                     cx.notify();
@@ -136,7 +142,6 @@ impl Terminal {
     }
 
     fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(input) = &self.input else { return };
         let k = &event.keystroke;
         let key = k.key.as_str();
         if matches!(key, "pageup" | "pagedown") {
@@ -151,6 +156,7 @@ impl Terminal {
             cx.notify();
             return;
         }
+        let Some(input) = &self.input else { return };
         let bytes = if k.modifiers.control && k.modifiers.shift && key == "v" {
             let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
                 return;
@@ -281,6 +287,73 @@ impl Render for Terminal {
 }
 
 impl Workspace {
+    pub(super) fn project_terminal(&self, path: &std::path::Path) -> Option<&Entity<Terminal>> {
+        self.command_terms
+            .get(path)
+            .or_else(|| self.shells.get(path))
+    }
+
+    pub(super) fn command_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::{
+            dialog::DialogButtonProps,
+            input::{Input, InputState},
+        };
+        let Some(project) = self.nav.current().project() else {
+            return;
+        };
+        let path = project.path.clone();
+        if self
+            .command_terms
+            .get(&path)
+            .is_some_and(|term| term.read(cx).input.is_some())
+        {
+            self.terminal_open = true;
+            w.push_notification("Stop the current command before starting another", cx);
+            cx.notify();
+            return;
+        }
+        let owner = cx.weak_entity();
+        let field = cx.new(|cx| InputState::new(w, cx).placeholder("Enter a shell command"));
+        let focus = field.clone();
+        w.open_alert_dialog(cx, move |d, _, _| {
+            let path = path.clone();
+            let owner = owner.clone();
+            let field = field.clone();
+            d.centered()
+                .title("Run terminal command")
+                .description(
+                    v_flex()
+                        .gap(px(8.))
+                        .child(format!("/bin/sh · {}", path.display()))
+                        .child(Input::new(&field)),
+                )
+                .button_props(
+                    DialogButtonProps::default()
+                        .show_cancel(true)
+                        .ok_text("Run"),
+                )
+                .on_ok(move |_, w, cx| {
+                    let script = field.read(cx).value().to_string();
+                    if script.trim().is_empty()
+                        || script.len() > 8192
+                        || script.chars().any(char::is_control)
+                    {
+                        w.push_notification("Enter one command line up to 8 KiB", cx);
+                        return false;
+                    }
+                    let _ = owner.update(cx, |this, cx| {
+                        let term = cx.new(|cx| Terminal::new(path.clone(), Some(script), w, cx));
+                        cx.observe(&term, |_, _, cx| cx.notify()).detach();
+                        this.command_terms.insert(path.clone(), term);
+                        this.terminal_open = true;
+                        cx.notify();
+                    });
+                    true
+                })
+        });
+        w.on_next_frame(move |w, cx| focus.update(cx, |input, cx| input.focus(w, cx)));
+    }
+
     pub(super) fn toggle_terminal(
         &mut self,
         _: &ToggleTerminal,
@@ -294,10 +367,12 @@ impl Workspace {
         let path = project.path.clone();
         self.terminal_open = !self.terminal_open;
         if self.terminal_open {
-            let term = self
-                .shells
-                .entry(path.clone())
-                .or_insert_with(|| cx.new(|cx| Terminal::new(path, w, cx)));
+            let term = self.command_terms.get(&path).cloned().unwrap_or_else(|| {
+                self.shells
+                    .entry(path.clone())
+                    .or_insert_with(|| cx.new(|cx| Terminal::new(path, None, w, cx)))
+                    .clone()
+            });
             w.focus(&term.read(cx).focus.clone(), cx);
         } else {
             w.focus(&self.focus, cx);
@@ -309,7 +384,8 @@ impl Workspace {
             return None;
         }
         let path = self.nav.current().project()?.path.clone();
-        let Some(term) = self.shells.get(&path) else {
+        let command = self.command_terms.contains_key(&path);
+        let Some(term) = self.project_terminal(&path) else {
             self.terminal_open = false;
             return None;
         };
@@ -335,10 +411,23 @@ impl Workspace {
                             Button::new("end-shell")
                                 .compact()
                                 .ghost()
-                                .label("End shell")
+                                .label(if command {
+                                    if term.read(cx).input.is_some() {
+                                        "Stop command"
+                                    } else {
+                                        "Close output"
+                                    }
+                                } else {
+                                    "End shell"
+                                })
                                 .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.shells.remove(&path);
-                                    this.terminal_open = false;
+                                    if command {
+                                        this.command_terms.remove(&path);
+                                        this.terminal_open = this.shells.contains_key(&path);
+                                    } else {
+                                        this.shells.remove(&path);
+                                        this.terminal_open = false;
+                                    }
                                     w.focus(&this.focus, cx);
                                     cx.notify();
                                 })),
@@ -390,11 +479,38 @@ mod tests {
     }
 
     #[test]
+    fn command_runs_in_project_and_reports_status() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("sample"), "local").unwrap();
+        let (tx, input) = mpsc::channel(1);
+        let (output, mut rx) = mpsc::channel(4);
+        let path = dir.path().to_owned();
+        let worker = std::thread::spawn(move || {
+            shell(
+                path,
+                Some("cat sample; exit 7".into()),
+                PtySize::default(),
+                input,
+                output,
+            )
+            .unwrap()
+        });
+        let mut bytes = Vec::new();
+        while let Some(data) = rx.blocking_recv() {
+            bytes.extend(data);
+        }
+        drop(tx);
+        assert_eq!(worker.join().unwrap(), 7);
+        assert_eq!(bytes, b"local");
+    }
+
+    #[test]
     fn missing_directory_never_opens_the_home_shell() {
         let (_tx, input) = mpsc::channel(1);
         let (output, _rx) = mpsc::channel(1);
         let err = shell(
             PathBuf::from("/dev/null/not-a-directory"),
+            None,
             PtySize::default(),
             input,
             output,

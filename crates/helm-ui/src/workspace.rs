@@ -73,6 +73,7 @@ pub fn bind_keys(cx: &mut App) {
 
 pub struct Workspace {
     focus: FocusHandle,
+    command_terms: std::collections::HashMap<std::path::PathBuf, Entity<terminal::Terminal>>,
     shells: std::collections::HashMap<std::path::PathBuf, Entity<terminal::Terminal>>,
     terminal_open: bool,
     sidebar: bool,
@@ -100,6 +101,7 @@ impl Workspace {
         window.focus(&focus, cx);
         let mut workspace = Self {
             focus,
+            command_terms: Default::default(),
             shells: Default::default(),
             terminal_open: false,
             sidebar: true,

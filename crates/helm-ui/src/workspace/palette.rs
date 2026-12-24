@@ -9,6 +9,7 @@ struct Entry {
 }
 
 enum Target {
+    RunTerminal,
     Git(review::GitCommand),
     Model(sidebar::ThreadKey, picker::Choice),
     File(std::path::PathBuf),
@@ -164,6 +165,12 @@ impl Workspace {
             self.nav.current().project().is_some(),
             self.nav.selected_thread().is_some(),
         );
+        if self.nav.current().project().is_some() {
+            entries.push(Entry::new(
+                "Run terminal command…".into(),
+                Target::RunTerminal,
+            ));
+        }
         if let Some(panel) = &self.git_panel {
             entries.extend(
                 panel
@@ -227,6 +234,9 @@ impl Workspace {
                                 this.cancel(w, cx);
                                 this.select_model(*key, choice.clone(), w, cx);
                             });
+                        }
+                        Target::RunTerminal => {
+                            let _ = owner.update(cx, |this, cx| this.command_dialog(w, cx));
                         }
                         Target::Git(command) => {
                             let _ =

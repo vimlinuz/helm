@@ -346,7 +346,7 @@ impl Workspace {
                 }
             }
             TerminalOutput => {
-                if let Some(term) = self.shells.get(&self.nav.directory(key)) {
+                if let Some(term) = self.project_terminal(&self.nav.directory(key)) {
                     let text = term.read(cx).visible_text();
                     self.insert_prompt(key, &format!("\nTerminal output\n{text}\n"), w, cx);
                 }
@@ -377,7 +377,7 @@ impl Workspace {
         let repo = self.git_panel.as_ref().and_then(|p| p.read(cx).context());
         let git = repo.is_some();
         let diff = repo.is_some_and(|(_, c)| c.is_some());
-        let shell = self.shells.contains_key(&self.nav.directory(key));
+        let shell = self.project_terminal(&self.nav.directory(key)).is_some();
         Button::new("attach")
             .compact()
             .ghost()
