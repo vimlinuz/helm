@@ -3,6 +3,7 @@ use context::ContextAction;
 mod editor;
 mod notifications;
 mod queue;
+mod repeat;
 use super::*;
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::{

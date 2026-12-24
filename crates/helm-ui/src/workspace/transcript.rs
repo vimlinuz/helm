@@ -315,7 +315,25 @@ fn transcript_row(
                         .tooltip("Copy code")
                 }),
             true,
-            copy_message(i, markdown),
+            h_flex()
+                .gap(px(4.))
+                .when(
+                    i + 1 == entries.len() && this.repeatable(key).is_some(),
+                    |row| {
+                        let owner = workspace.clone();
+                        row.child(
+                            Button::new("regenerate")
+                                .compact()
+                                .ghost()
+                                .label("Regenerate")
+                                .disabled(this.project_busy(key))
+                                .on_click(move |_, w, cx| {
+                                    owner.update(cx, |s, cx| s.confirm_repeat(key, w, cx))
+                                }),
+                        )
+                    },
+                )
+                .child(copy_message(i, markdown)),
             cx,
         ),
         Entry::Tool {
