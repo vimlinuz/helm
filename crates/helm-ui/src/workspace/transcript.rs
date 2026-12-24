@@ -80,10 +80,7 @@ impl Workspace {
                 .p(px(20.))
                 .gap(px(10.))
                 .child(
-                    Icon::default()
-                        .data(include_bytes!("../helm.svg"))
-                        .size(px(36.))
-                        .text_color(cx.theme().muted_foreground),
+                    img(ImageSource::Resource(Resource::Embedded("helm.png".into()))).size(px(36.)),
                 )
                 .child(
                     div()

@@ -147,10 +147,14 @@ impl Workspace {
                 .gap(px(8.))
                 .pr(px(12.))
                 .child(
-                    Icon::default()
-                        .data(include_bytes!("helm.svg"))
-                        .size(px(18.))
-                        .text_color(cx.theme().primary),
+                    img(ImageSource::Resource(Resource::Path(
+                        std::path::PathBuf::from(concat!(
+                            env!("CARGO_MANIFEST_DIR"),
+                            "/src/helm.png"
+                        ))
+                        .into(),
+                    )))
+                    .size(px(18.)),
                 )
                 .child(
                     Button::new("sidebar")
