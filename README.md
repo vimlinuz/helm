@@ -105,6 +105,10 @@ Use **Regenerate** on the latest completed response to resend the prompt in
 the current session with current settings. Confirming adds a turn and keeps
 your draft. Finish queued work first. For images, edit and reattach instead.
 
+Open **Timeline** to jump to a prompt, response or tool call. Search the
+previews by text, type an entry number such as `#12`, or search `bookmarks`
+for starred messages. Use the arrow keys and Enter to jump.
+
 Click the star beside a prompt or response to toggle a bookmark. Bookmarks
 are saved per thread and copied through the selected checkpoint when forking.
 

@@ -1,4 +1,5 @@
 mod find;
+mod timeline;
 use super::*;
 use gpui_kit::component::{
     Disableable,
@@ -18,6 +19,7 @@ pub(super) struct TranscriptView {
     pub(super) scroller: Entity<MessageScrollerState>,
     expanded: HashSet<usize>,
     find: Option<find::Find>,
+    jump: Option<usize>,
     pub(super) example: Option<Vec<Entry>>,
 }
 
@@ -106,6 +108,7 @@ impl Workspace {
                 scroller: cx.new(|cx| MessageScrollerState::new(thread.entries.len(), cx)),
                 expanded: HashSet::new(),
                 find: None,
+                jump: None,
                 example: None,
             });
         let preview = view.example.is_some();
@@ -185,6 +188,14 @@ impl Workspace {
             )
             .when(count > 0, |row| {
                 row.child(
+                    Button::new("timeline")
+                        .compact()
+                        .ghost()
+                        .label("Timeline")
+                        .tooltip("Jump to messages, bookmarks and tools")
+                        .on_click(cx.listener(move |s, _, w, cx| s.timeline(key, w, cx))),
+                )
+                .child(
                     Button::new("find-conversation")
                         .compact()
                         .ghost()
@@ -203,6 +214,7 @@ impl Workspace {
                             view.find = None;
                             view.composer.close_example();
                             view.expanded.clear();
+                            view.jump = None;
                             view.scroller.update(cx, |s, cx| s.reset(0, cx));
                             cx.notify();
                         })),
@@ -280,7 +292,12 @@ fn transcript_row(
         .as_ref()
         .unwrap_or(&this.nav.thread_at(key).entries);
     let font = 15. + f32::from(this.nav.font_delta);
-    let selected = view.find.as_ref().and_then(find::Find::current) == Some(i);
+    let selected = view
+        .find
+        .as_ref()
+        .and_then(find::Find::current)
+        .or(view.jump)
+        == Some(i);
     let row = match &entries[i] {
         Entry::User { detail, text } => message(
             "You",
