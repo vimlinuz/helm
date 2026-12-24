@@ -27,6 +27,23 @@ impl ThreadSelection {
 }
 
 impl Workspace {
+    pub(in crate::workspace) fn switch_thread(
+        &mut self,
+        key: ThreadKey,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.nav.thread_at(key).removed {
+            return;
+        }
+        self.expanded = false;
+        self.nav.active = key.0;
+        if self.nav.thread_at(key).archived {
+            self.nav.selection.archived.insert((key.0, key.1));
+        }
+        self.select_thread(key.1, key.2, w, cx);
+    }
+
     fn busy_thread(&self, k: ThreadKey) -> bool {
         matches!(self.activity(k), Activity::Running | Activity::Waiting)
     }

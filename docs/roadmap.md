@@ -53,7 +53,7 @@ Estimated difficulty — Medium
 - [x] Open the palette with Ctrl+K
 - [x] Fuzzy command search
 - [x] Switch projects and workspaces
-- [ ] Switch threads
+- [x] Switch threads
 - [ ] Search files
 - [ ] Switch providers and models
 - [ ] Run Git commands
