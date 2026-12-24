@@ -372,9 +372,9 @@ impl Review {
     fn toolbar(&self, cx: &Context<Self>) -> Div {
         let c = &cx.theme().colors;
         let mut bar = h_flex()
-            .h(px(38.))
+            .h(px(34.))
             .flex_shrink_0()
-            .px(px(6.))
+            .px(theme::ROW_INSET)
             .border_b_1()
             .border_color(c.border);
         for (files, label) in [(false, "Changes"), (true, "Files")] {
@@ -458,20 +458,15 @@ impl Review {
             .overflow_y_scroll()
             .when(self.expanded, |d| d.flex_1().min_h_0())
             .when(!self.expanded, |d| d.max_h(px(168.)))
-            .px(px(6.));
+            .px(theme::ROW_INSET);
         let mut last = None;
         let (mut plus, mut minus) = (0, 0);
         for (i, change) in repo.changes.iter().enumerate() {
             if last != Some(change.staged) {
                 last = Some(change.staged);
-                list = list.child(
-                    div()
-                        .py(px(5.))
-                        .px(px(6.))
-                        .text_color(c.muted_foreground)
-                        .text_size(theme::scaled(12.))
-                        .child(if change.staged { "Staged" } else { "Unstaged" }),
-                );
+                list = list.child(div().py(theme::CONTROL_GAP).px(theme::ROW_INSET).child(
+                    theme::section_label(if change.staged { "Staged" } else { "Unstaged" }, cx),
+                ));
             }
             if let Some((a, d)) = change.counts {
                 plus += a;
@@ -490,11 +485,17 @@ impl Review {
             .child(
                 h_flex()
                     .px(px(10.))
-                    .gap(px(6.))
-                    .h(px(32.))
+                    .gap(theme::CONTROL_GAP)
+                    .h(theme::ROW_HEIGHT)
                     .flex_shrink_0()
+                    .border_b_1()
+                    .border_color(c.border.opacity(0.7))
                     .child(div().flex_1().truncate().child(repo.branch.clone()))
-                    .child(format!("{} changes", repo.changes.len()))
+                    .child(theme::badge(
+                        format!("{} changes", repo.changes.len()),
+                        c.muted_foreground,
+                        c.muted_foreground,
+                    ))
                     .child(div().text_color(c.success).child(format!("+{plus}")))
                     .child(div().text_color(c.danger).child(format!("−{minus}"))),
             )
@@ -502,8 +503,8 @@ impl Review {
             .when(staged, |d| {
                 d.child(
                     h_flex()
-                        .p(px(6.))
-                        .gap(px(4.))
+                        .p(theme::ROW_INSET)
+                        .gap(theme::CONTROL_GAP)
                         .flex_shrink_0()
                         .child(div().flex_1().min_w_0().child(Input::new(&self.message)))
                         .child(
@@ -531,7 +532,7 @@ impl Review {
     ) -> impl IntoElement {
         let c = &cx.theme().colors;
         let mut row = h_flex()
-            .gap(px(6.))
+            .gap(theme::CONTROL_GAP)
             .w_full()
             .min_w_0()
             .font_family(theme::CODE)
@@ -559,7 +560,10 @@ impl Review {
             .w_full()
             .flex_shrink_0()
             .when(self.selected == Some(i), |b| {
-                b.bg(c.muted).border_1().border_color(c.border)
+                b.bg(theme::row_selected(cx))
+                    .border_1()
+                    .border_color(c.border.opacity(0.7))
+                    .font_weight(FontWeight::MEDIUM)
             })
             .child(row)
             .tooltip(label)
@@ -574,14 +578,14 @@ impl Review {
         let c = &cx.theme().colors;
         if self.confirm {
             return v_flex()
-                .p(px(8.))
-                .gap(px(6.))
-                .bg(c.muted)
-                .rounded(theme::SURFACE_RADIUS)
+                .p(theme::INSET)
+                .gap(theme::CONTROL_GAP)
+                .bg(c.warning.opacity(0.12))
+                .rounded(theme::CONTROL_RADIUS)
                 .child(format!("Discard all unstaged edits to {:?}?", target.path))
                 .child(
                     h_flex()
-                        .gap(px(6.))
+                        .gap(theme::CONTROL_GAP)
                         .child(Button::new("cancel").compact().label("Cancel").on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.confirm = false;
@@ -677,12 +681,13 @@ impl Review {
             .border_t_1()
             .border_color(c.border);
         let Some(i) = self.selected else {
-            return body.child(div().p(px(12.)).text_color(c.muted_foreground).child(
+            return body.child(theme::empty_state(
                 if self.files {
                     "Select a file to preview"
                 } else {
                     "Working tree clean. Refresh after editing files outside Helm."
                 },
+                cx,
             ));
         };
         if self.files {
@@ -743,7 +748,11 @@ impl Render for Review {
         if let Some(err) = &self.error {
             pane = pane.child(
                 div()
-                    .p(px(10.))
+                    .mx(theme::ROW_INSET)
+                    .mt(theme::CONTROL_GAP)
+                    .p(theme::ROW_INSET)
+                    .rounded(theme::CONTROL_RADIUS)
+                    .bg(c.warning.opacity(0.12))
                     .max_h(px(96.))
                     .overflow_hidden()
                     .text_color(c.warning)
@@ -751,7 +760,14 @@ impl Render for Review {
             );
         }
         if self.busy {
-            pane = pane.child(div().px(px(10.)).child("Reading repository…"));
+            pane = pane.child(
+                div()
+                    .px(px(10.))
+                    .py(theme::CONTROL_GAP)
+                    .text_color(c.muted_foreground)
+                    .text_size(theme::scaled(11.))
+                    .child("Reading repository…"),
+            );
         }
         if let Some(repo) = &self.repo {
             let preview = self.preview(repo, cx);

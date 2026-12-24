@@ -3,29 +3,30 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 impl Workspace {
     pub(in crate::workspace) fn provider_settings(&self, cx: &Context<Self>) -> impl IntoElement {
         let c = &cx.theme().colors;
-        let mut body =
-            v_flex()
-                .max_w(px(860.))
-                .w_full()
-                .gap(px(18.))
-                .child(
-                    h_flex()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(theme::scaled(19.))
-                                .child("Providers & models"),
-                        )
-                        .child(
-                            Button::new("settings-back")
-                                .compact()
-                                .label("Back to workspace")
-                                .on_click(cx.listener(|s, _, w, cx| s.cancel(w, cx))),
-                        ),
-                )
-                .child(div().text_color(c.muted_foreground).child(
-                    "Defaults apply to new threads. Existing conversations keep their model.",
-                ));
+        let mut body = v_flex()
+            .max_w(px(860.))
+            .w_full()
+            .gap(px(14.))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(theme::scaled(19.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Providers & models"),
+                    )
+                    .child(
+                        Button::new("settings-back")
+                            .compact()
+                            .label("Back to workspace")
+                            .on_click(cx.listener(|s, _, w, cx| s.cancel(w, cx))),
+                    ),
+            )
+            .child(theme::section_label(
+                "Defaults apply to new threads. Existing conversations keep their model.",
+                cx,
+            ));
         for (i, health) in self.health.iter().enumerate() {
             let h = health.as_ref();
             let status = h.map_or("Discovering models…", |h| h.status);
@@ -40,15 +41,16 @@ impl Workspace {
                 .collect();
             body = body.child(
                 v_flex()
-                    .gap(px(12.))
+                    .gap(theme::SECTION_GAP)
                     .rounded(theme::SURFACE_RADIUS)
                     .border_1()
                     .border_color(c.border)
-                    .p(px(16.))
+                    .p(px(14.))
                     .bg(c.muted)
+                    .shadow_sm()
                     .child(
                         h_flex()
-                            .gap(px(8.))
+                            .gap(theme::CONTROL_GAP)
                             .flex_wrap()
                             .child(
                                 Icon::new(if i == 0 {
@@ -58,16 +60,20 @@ impl Workspace {
                                 })
                                 .size(px(16.)),
                             )
-                            .child(TABS[i + 2])
-                            .child(
-                                div()
-                                    .text_color(if h.is_some_and(|h| h.ready) {
-                                        c.success
-                                    } else {
-                                        c.warning
-                                    })
-                                    .child(status),
-                            )
+                            .child(div().font_weight(FontWeight::MEDIUM).child(TABS[i + 2]))
+                            .child(theme::badge(
+                                status,
+                                if h.is_some_and(|h| h.ready) {
+                                    c.success
+                                } else {
+                                    c.warning
+                                },
+                                if h.is_some_and(|h| h.ready) {
+                                    c.success
+                                } else {
+                                    c.warning
+                                },
+                            ))
                             .child(div().flex_1())
                             .child(
                                 Button::new(("recheck", i))
@@ -77,26 +83,24 @@ impl Workspace {
                                     .on_click(cx.listener(|s, _, _, cx| s.refresh_health(cx))),
                             ),
                     )
-                    .child(
-                        div()
-                            .text_color(c.muted_foreground)
-                            .child(format!("CLI {version} · {count} available")),
-                    )
+                    .child(theme::section_label(
+                        format!("CLI {version} · {count} available"),
+                        cx,
+                    ))
                     .child(
                         h_flex()
                             .justify_between()
                             .flex_wrap()
-                            .gap(px(6.))
+                            .gap(theme::CONTROL_GAP)
                             .child("Default model")
                             .child(div().w(px(265.)).child(self.default_picker(i == 1, cx))),
                     )
                     .when(i == 0, |d| d.child(self.effort_settings(cx)))
                     .when(i == 1 && !groups.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .text_color(c.muted_foreground)
-                                .child(groups.into_iter().collect::<Vec<_>>().join("  ·  ")),
-                        )
+                        d.child(theme::section_label(
+                            groups.into_iter().collect::<Vec<_>>().join("  ·  "),
+                            cx,
+                        ))
                     }),
             );
         }
@@ -107,7 +111,7 @@ impl Workspace {
             .min_w_0()
             .items_center()
             .overflow_y_scroll()
-            .p(px(28.))
+            .p(px(20.))
             .child(body.child(self.model_settings(cx)))
     }
     fn effort_settings(&self, cx: &Context<Self>) -> Div {
@@ -164,12 +168,9 @@ impl Workspace {
             .border_1()
             .border_color(c.border)
             .p(px(14.))
-            .gap(px(6.))
-            .child(
-                div()
-                    .text_color(c.muted_foreground)
-                    .child("Additional preferences"),
-            );
+            .gap(theme::CONTROL_GAP)
+            .shadow_sm()
+            .child(theme::section_label("Additional preferences", cx));
         for (i, (name, on)) in [
             ("Default to OpenCode", prefs.prefer_opencode),
             ("Remember last model", prefs.remember),

@@ -500,20 +500,23 @@ impl Workspace {
             .id("trees")
             .max_h(px(188.))
             .overflow_y_scroll()
-            .gap(px(4.));
+            .gap(theme::CONTROL_GAP);
         if self.nav.tree_busy {
-            return rows.child("Working…");
+            return rows.child(theme::empty_state("Working…", cx));
         }
         let Some(target) = self.nav.trees.first() else {
             return rows;
         };
-        rows = rows.child(format!(
-            "Target · {}",
-            if target.branch.is_empty() {
-                "detached"
-            } else {
-                &target.branch
-            }
+        rows = rows.child(theme::section_label(
+            format!(
+                "Target · {}",
+                if target.branch.is_empty() {
+                    "detached"
+                } else {
+                    &target.branch
+                }
+            ),
+            cx,
         ));
         for (i, source) in self.nav.trees.iter().enumerate().skip(1) {
             let dir = source.directory.clone();
@@ -728,14 +731,20 @@ impl Workspace {
             Panel::Agents => "Active agents".into(),
         };
         let mut content = v_flex()
-            .gap(px(8.))
-            .p(px(8.))
+            .gap(theme::SECTION_GAP)
+            .p(theme::INSET)
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
                 h_flex()
                     .justify_between()
-                    .child(div().flex_1().truncate().child(title))
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(title),
+                    )
                     .child(
                         close_button("dismiss", cx)
                             .tooltip("Close (Esc)")
@@ -745,35 +754,38 @@ impl Workspace {
         if panel == Panel::Agents {
             let active = self.nav.active_turns();
             if active.is_empty() {
-                return content.child(div().text_color(cx.theme().muted_foreground).child("No running agents. Send prompts from separate projects or worktrees to run them in parallel."));
+                return content.child(theme::empty_state(
+                    "No running agents. Send prompts from separate projects or worktrees to run them in parallel.",
+                    cx,
+                ));
             }
             for (i, key) in active.into_iter().enumerate() {
                 let thread = self.nav.thread_at(key);
                 let space = &self.nav.spaces[key.0];
                 let project = &space.projects[key.1];
                 let waiting = thread.activity == Activity::Waiting;
+                let c = &cx.theme().colors;
                 content = content.child(
                     v_flex()
-                        .gap(px(4.))
-                        .p(px(6.))
+                        .gap(theme::CONTROL_GAP)
+                        .p(theme::ROW_INSET)
                         .rounded(theme::CONTROL_RADIUS)
-                        .bg(cx.theme().muted)
+                        .bg(theme::row_surface(cx).opacity(0.75))
+                        .border_1()
+                        .border_color(c.border.opacity(0.6))
                         .child(div().truncate().child(thread.title.clone()))
                         .child(
                             div()
                                 .truncate()
-                                .text_color(cx.theme().muted_foreground)
+                                .text_size(theme::scaled(11.))
+                                .text_color(c.muted_foreground)
                                 .child(format!("{} / {}", space.name, project.name())),
                         )
-                        .child(
-                            div()
-                                .text_color(if waiting {
-                                    cx.theme().warning
-                                } else {
-                                    cx.theme().primary
-                                })
-                                .child(format!("{:?} · {:?}", thread.provider, thread.activity)),
-                        )
+                        .child(theme::badge(
+                            format!("{:?} · {:?}", thread.provider, thread.activity),
+                            if waiting { c.warning } else { c.primary },
+                            if waiting { c.warning } else { c.primary },
+                        ))
                         .child(
                             h_flex()
                                 .gap(px(5.))
@@ -879,13 +891,13 @@ impl Workspace {
                         ("Quit", "Ctrl+Q"),
                     ] {
                         col = col.child(
-                            h_flex().justify_between().child(label).child(
-                                div()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .font_family(theme::CODE)
-                                    .text_size(theme::scaled(12.))
-                                    .child(keys),
-                            ),
+                            h_flex()
+                                .justify_between()
+                                .gap(px(8.))
+                                .py(px(1.))
+                                .text_size(theme::scaled(12.))
+                                .child(label)
+                                .child(theme::keycap(keys, cx)),
                         );
                     }
                     col
@@ -920,11 +932,7 @@ impl Workspace {
             Panel::Project => {
                 for (i, project) in self.nav.current().recent_projects().enumerate() {
                     if i == 0 {
-                        content = content.child(
-                            div()
-                                .text_color(cx.theme().muted_foreground)
-                                .child("Recent projects"),
-                        );
+                        content = content.child(theme::section_label("Recent projects", cx));
                     }
                     let path = project.path.clone();
                     let label = path.display().to_string();
@@ -946,14 +954,14 @@ impl Workspace {
             _ => ("New workspace name", "Create"),
         };
         content
-            .child(div().text_color(cx.theme().muted_foreground).child(hint))
+            .child(theme::section_label(hint, cx))
             .child(Input::new(&self.nav.field))
             .when_some(self.nav.error.clone(), |d, error| {
                 d.child(div().text_color(cx.theme().danger).child(error))
             })
             .child(
                 h_flex()
-                    .gap(px(6.))
+                    .gap(theme::CONTROL_GAP)
                     .when(panel == Panel::Project, |d| {
                         d.child(
                             Button::new("browse")
@@ -978,18 +986,16 @@ impl Workspace {
         let filtering = !nav.search.read(cx).value().trim().is_empty();
         let matches = nav.matches(cx);
         let c = &cx.theme().colors;
-        let mut rows = v_flex().gap(px(3.)).p(px(8.));
+        let mut rows = v_flex().gap(theme::CONTROL_GAP).p(theme::INSET);
         if matches.is_empty() {
-            rows = rows.child(
-                div()
-                    .p(px(6.))
-                    .text_color(c.muted_foreground)
-                    .child(if filtering {
-                        "No matching threads. Try another name or clear the search."
-                    } else {
-                        "Add a project to start a thread."
-                    }),
-            );
+            rows = rows.child(theme::empty_state(
+                if filtering {
+                    "No matching threads. Try another name or clear the search."
+                } else {
+                    "Add a project to start a thread."
+                },
+                cx,
+            ));
         }
         for (p, hits) in matches {
             let project = &model.projects[p];
@@ -1009,18 +1015,19 @@ impl Workspace {
             };
             rows = rows.child(
                 h_flex()
-                    .h(px(32.))
-                    .gap(px(4.))
+                    .h(theme::ROW_HEIGHT)
+                    .gap(theme::CONTROL_GAP)
                     .child(
                         h_flex()
                             .id(("project", p))
                             .h_full()
                             .flex_1()
                             .min_w_0()
+                            .px(theme::ROW_INSET)
                             .gap(px(6.))
-                            .cursor_pointer()
                             .rounded(theme::CONTROL_RADIUS)
-                            .hover(|s| s.bg(c.accent))
+                            .hover(|s| s.bg(theme::row_hover(cx)))
+                            .when(active, |s| s.bg(theme::row_selected(cx)))
                             .child(
                                 Icon::new(if expanded {
                                     IconName::ChevronDown
@@ -1035,7 +1042,12 @@ impl Workspace {
                                 } else {
                                     IconName::Folder
                                 })
-                                .size(px(15.)),
+                                .size(px(15.))
+                                .text_color(if active {
+                                    c.primary
+                                } else {
+                                    c.muted_foreground
+                                }),
                             )
                             .child(
                                 div()
@@ -1045,16 +1057,7 @@ impl Workspace {
                                     .child(name),
                             )
                             .when(unread > 0, |row| {
-                                row.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .rounded_full()
-                                        .px(px(6.))
-                                        .bg(c.primary.opacity(0.15))
-                                        .text_color(c.primary)
-                                        .text_size(theme::scaled(11.))
-                                        .child(unread.to_string()),
-                                )
+                                row.child(theme::badge(unread.to_string(), c.primary, c.primary))
                             })
                             .on_click(cx.listener(move |s, _, w, cx| {
                                 s.nav.current_mut().activate_project(p);
@@ -1107,8 +1110,8 @@ impl Workspace {
             .when(self.nav.selection.keys.is_empty(), |d| {
                 d.child(
                     v_flex()
-                        .p(px(8.))
-                        .gap(px(8.))
+                        .p(theme::INSET)
+                        .gap(theme::SECTION_GAP)
                         .border_b_1()
                         .border_color(c.border)
                         .child(
@@ -1138,8 +1141,8 @@ impl Workspace {
             )
             .child(
                 v_flex()
-                    .p(px(8.))
-                    .gap(px(4.))
+                    .p(theme::INSET)
+                    .gap(theme::CONTROL_GAP)
                     .border_t_1()
                     .border_color(c.border)
                     .child(
@@ -1184,11 +1187,5 @@ fn sidebar_label(
         .gap(px(6.))
         .child(Icon::new(icon).size(px(15.)))
         .child(div().flex_1().min_w_0().truncate().child(label))
-        .child(
-            div()
-                .font_family(theme::CODE)
-                .text_size(theme::scaled(11.))
-                .text_color(cx.theme().muted_foreground)
-                .child(key),
-        )
+        .when(!key.is_empty(), |d| d.child(theme::keycap(key, cx)))
 }

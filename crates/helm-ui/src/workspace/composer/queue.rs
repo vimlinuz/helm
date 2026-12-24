@@ -56,13 +56,13 @@ impl Workspace {
         let collapsed = state.draft.collapsed;
         let editing = state.draft.editing.is_some();
         let mut panel = v_flex()
-            .bg(c.muted)
+            .bg(c.sidebar)
             .rounded(theme::CONTROL_RADIUS)
-            .p(px(6.))
-            .gap(px(3.))
+            .p(theme::ROW_INSET)
+            .gap(theme::CONTROL_GAP)
             .child(
                 h_flex()
-                    .gap(px(6.))
+                    .gap(theme::CONTROL_GAP)
                     .child(
                         Button::new("fold-queue")
                             .compact()
@@ -118,6 +118,12 @@ impl Workspace {
                 list = list.child(
                     h_flex()
                         .id(("queue-line", i))
+                        .h(theme::ROW_HEIGHT)
+                        .flex_shrink_0()
+                        .rounded(theme::CONTROL_RADIUS)
+                        .bg(theme::row_surface(cx).opacity(0.75))
+                        .border_1()
+                        .border_color(c.border.opacity(0.55))
                         .when(!editing, |row| {
                             row.drag_over::<DraggedPrompt>(|style, _, _, cx| {
                                 style.bg(cx.theme().accent)
@@ -151,13 +157,14 @@ impl Workspace {
                                     ),
                             )
                         })
-                        .flex_shrink_0()
-                        .gap(px(4.))
-                        .px(px(5.))
+                        .gap(theme::CONTROL_GAP)
+                        .px(theme::ROW_INSET)
                         .child(
                             div()
                                 .flex_1()
+                                .min_w_0()
                                 .truncate()
+                                .text_size(theme::scaled(12.))
                                 .child(format!("{}. {}", i + 1, item.text)),
                         )
                         .child(

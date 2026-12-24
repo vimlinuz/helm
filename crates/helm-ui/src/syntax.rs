@@ -38,16 +38,29 @@ pub fn apply_palette(theme: &mut HighlightTheme, light: bool) {
     };
     let syntax = &mut theme.style.syntax;
     syntax.keyword = token("#c678dd", "#84379b");
-    syntax.function = token("#61afef", "#155fa5");
-    syntax.string = token("#98c379", "#216936");
-    syntax.number = token("#d19a66", "#924909");
+    syntax.preproc = syntax.keyword;
+    syntax.function = token("#7cb7f0", "#155fa5");
+    syntax.title = syntax.function;
+    syntax.property = syntax.function;
+    syntax.string = token("#9dca85", "#216936");
+    syntax.string_escape = token("#6bc2cc", "#006771");
+    syntax.number = token("#d9a86e", "#924909");
     syntax.boolean = syntax.number;
-    syntax.type_ = token("#e5c07b", "#815400");
+    syntax.constant = syntax.number;
+    syntax.type_ = token("#e0c27a", "#815400");
     syntax.constructor = syntax.type_;
-    syntax.variable = token("#e06c75", "#a32942");
-    syntax.comment = token("#99a2b0", "#516275");
+    syntax.enum_ = syntax.type_;
+    syntax.attribute = syntax.type_;
+    syntax.variable = token("#e38995", "#a32942");
+    syntax.tag = syntax.variable;
+    syntax.variable_special = token("#86c7ff", "#155fa5");
+    syntax.comment = token("#8b96a5", "#566574");
     syntax.comment_doc = syntax.comment;
-    syntax.operator = token("#56b6c2", "#006771");
+    syntax.operator = token("#6bc2cc", "#006771");
+    syntax.label = syntax.operator;
+    syntax.punctuation = token("#a2aab7", "#4b5a6a");
+    syntax.punctuation_bracket = syntax.punctuation;
+    syntax.punctuation_delimiter = syntax.punctuation;
 }
 
 #[cfg(test)]

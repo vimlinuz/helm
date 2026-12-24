@@ -269,6 +269,7 @@ impl Render for Terminal {
             .relative()
             .overflow_hidden()
             .h(px(216.))
+            .bg(cx.theme().background)
             .font_family(theme::CODE)
             .text_size(px(13.))
             .line_height(px(18.))
@@ -317,7 +318,7 @@ impl Workspace {
         let owner = cx.weak_entity();
         let field = cx.new(|cx| InputState::new(w, cx).placeholder("Enter a shell command"));
         let focus = field.clone();
-        w.open_alert_dialog(cx, move |d, _, _| {
+        w.open_alert_dialog(cx, move |d, _, cx| {
             let path = path.clone();
             let owner = owner.clone();
             let field = field.clone();
@@ -325,8 +326,11 @@ impl Workspace {
                 .title("Run terminal command")
                 .description(
                     v_flex()
-                        .gap(px(8.))
-                        .child(format!("/bin/sh · {}", path.display()))
+                        .gap(theme::SECTION_GAP)
+                        .child(theme::section_label(
+                            format!("/bin/sh · {}", path.display()),
+                            cx,
+                        ))
                         .child(Input::new(&field)),
                 )
                 .button_props(
@@ -426,13 +430,26 @@ impl Workspace {
                 .border_t_1()
                 .border_color(cx.theme().border)
                 .bg(cx.theme().sidebar)
-                .px(px(12.))
-                .pb(px(6.))
+                .px(theme::INSET)
+                .pb(theme::CONTROL_GAP)
                 .child(
                     h_flex()
-                        .h(px(34.))
-                        .gap(px(6.))
-                        .child(div().flex_1().truncate().child(label))
+                        .h(px(30.))
+                        .gap(theme::CONTROL_GAP)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(theme::scaled(11.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(if term.read(cx).error.is_some() {
+                                    cx.theme().warning
+                                } else {
+                                    cx.theme().muted_foreground
+                                })
+                                .child(label),
+                        )
                         .child(
                             Button::new("end-shell")
                                 .compact()

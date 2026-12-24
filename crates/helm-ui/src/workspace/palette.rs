@@ -60,7 +60,8 @@ impl Entry {
             return CommandItem::new().child(move |_, _| {
                 h_flex()
                     .w_full()
-                    .gap(px(8.))
+                    .gap(theme::CONTROL_GAP)
+                    .text_size(theme::scaled(12.))
                     .child(div().flex_1().min_w_0().truncate().child(label.clone()))
                     .child(binding.clone())
             });

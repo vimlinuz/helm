@@ -787,7 +787,7 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .flex_wrap()
-            .gap(px(4.))
+            .gap(theme::CONTROL_GAP)
             .when(view.example.is_none(), |d| {
                 d.child(self.context_button(key, cx)).child(
                     Button::new("mention")
@@ -867,16 +867,17 @@ impl Workspace {
         };
         v_flex()
             .when(draft.expanded,|d|d.flex_1().min_h_0()).when(!draft.expanded,|d|d.flex_shrink_0())
-            .px(px(24.))
-            .pb(px(16.))
-            .pt(px(8.))
-            .gap(px(12.))
-            .when(busy, |row|row.child(div().text_color(c.warning).child("An agent is using this folder. Open Agents or choose another worktree.")))
+            .px(px(16.))
+            .pb(px(12.))
+            .pt(px(6.))
+            .gap(theme::SECTION_GAP)
+            .when(busy, |row|row.child(div().p(theme::ROW_INSET).rounded(theme::CONTROL_RADIUS).bg(c.warning.opacity(0.12)).text_color(c.warning).child("An agent is using this folder. Open Agents or choose another worktree.")))
             .when(activity==Activity::Failed,|row|{
                 let has_session=thread.session_id.is_some();
                 let can_restore=thread.draft.is_empty() && !thread.entries.is_empty();
-                row.child(v_flex().gap(px(5.)).child(div().text_color(c.warning).child("Check project changes before retrying. Nothing will be replayed automatically."))
-                    .child(h_flex().flex_wrap().gap(px(6.))
+                row.child(v_flex().gap(theme::CONTROL_GAP).p(theme::ROW_INSET).rounded(theme::CONTROL_RADIUS).bg(c.warning.opacity(0.12))
+                    .child(div().text_color(c.warning).child("Check project changes before retrying. Nothing will be replayed automatically."))
+                    .child(h_flex().flex_wrap().gap(theme::CONTROL_GAP)
                         .when(self.repeatable(key).is_some(), |row| row.child(Button::new("retry-prompt").compact().label("Retry…")
                             .disabled(busy).tooltip("Review and resend the last request")
                             .on_click(cx.listener(move |this,_,w,cx| this.confirm_repeat(key,w,cx)))))
@@ -894,7 +895,7 @@ impl Workspace {
             })
             .when(waiting, |d| d.child(self.approval(key, cx)))
             .when(view.example.is_none()&&!thread.queue.is_empty(),|d|d.child(self.queue_panel(key,cx)))
-            .when(draft.editing.is_some(),|d|d.child(h_flex().gap(px(6.)).child("Editing queued prompt").child(Button::new("cancel-edit").ghost().compact().label("Keep as draft").on_click(cx.listener(move|s,_,_,cx|{s.transcripts.get_mut(&key).unwrap().composer.draft.editing=None;cx.notify();})))))
+            .when(draft.editing.is_some(),|d|d.child(h_flex().gap(theme::CONTROL_GAP).child("Editing queued prompt").child(Button::new("cancel-edit").ghost().compact().label("Keep as draft").on_click(cx.listener(move|s,_,_,cx|{s.transcripts.get_mut(&key).unwrap().composer.draft.editing=None;cx.notify();})))))
             .when(view.composer.checking,|d|d.child(div().text_color(c.muted_foreground).child("Checking attachments…")))
             .when_some(draft.error.clone(),|d,e|d.child(div().text_color(c.warning).child(e)))
             .child(
@@ -904,6 +905,7 @@ impl Workspace {
                     .border_1()
                     .border_color(c.border)
                     .bg(c.muted)
+                    .shadow_sm()
                     .when(view.example.is_none(),|d|d.drag_over::<ExternalPaths>(|style,_,_,cx|style.border_color(cx.theme().primary).bg(cx.theme().accent))
                     .on_drop(cx.listener(move|s,files:&ExternalPaths,w,cx|s.attach(key,files.paths().to_vec(),w,cx)))
                     .child(self.context_strip(key,cx)))
@@ -913,8 +915,8 @@ impl Workspace {
                         h_flex()
                             .border_t_1()
                             .border_color(c.border)
-                            .p(px(5.))
-                            .gap(px(6.))
+                            .p(theme::ROW_INSET)
+                            .gap(theme::CONTROL_GAP)
                             .child(controls)
                             .when_some(thread.usage.as_ref().and_then(|u|u.context).filter(|(_,limit)|*limit>0&&view.example.is_none()),|d,(used,limit)|{
                                 let percent=100.*used as f32/limit as f32;
@@ -926,8 +928,16 @@ impl Workspace {
                             .when(active&&has_text,|d|d.child(Button::new("enqueue").compact().primary().label(if draft.editing.is_some(){"Save"}else{"Queue"}).on_click(cx.listener(move|s,_,w,cx|s.submit_prompt(key,w,cx))))),
                     ),
             )
-            .child(h_flex().justify_between().gap(px(12.)).text_size(theme::scaled(11.)).text_color(c.muted_foreground)
-                .child(div().flex_1().min_w_0().truncate().child(if draft.expanded{"Ctrl+Enter to send · Esc to collapse"}else if active{"Enter to queue · Shift+Enter for newline"}else{"Enter to send · Shift+Enter for newline · / for commands"}))
+            .child(h_flex().justify_between().gap(theme::SECTION_GAP).text_size(theme::scaled(11.)).text_color(c.muted_foreground)
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(theme::CONTROL_GAP)
+                        .when(draft.expanded, |d| d.child(theme::keycap("Ctrl+Enter", cx)).child("to send ·").child(theme::keycap("Esc", cx)).child("to collapse"))
+                        .when(!draft.expanded && active, |d| d.child(theme::keycap("Enter", cx)).child("to queue ·").child(theme::keycap("Shift+Enter", cx)).child("for newline"))
+                        .when(!draft.expanded && !active, |d| d.child(theme::keycap("Enter", cx)).child("to send ·").child(theme::keycap("Shift+Enter", cx)).child("for newline ·").child(theme::keycap("/", cx)).child("for commands")),
+                )
                 .child(format!("{} chars",draft.input.read(cx).value().chars().count())))
     }
 
@@ -935,12 +945,12 @@ impl Workspace {
         let c = &cx.theme().colors;
         let live = self.transcripts[&key].composer.approval.as_ref();
         v_flex()
-            .gap(px(8.))
-            .p(px(12.))
+            .gap(theme::SECTION_GAP)
+            .p(px(10.))
             .bg(c.muted)
             .rounded(theme::SURFACE_RADIUS)
             .border_1()
-            .border_color(c.warning)
+            .border_color(c.warning.opacity(0.7))
             .child(
                 h_flex()
                     .gap(px(6.))
@@ -952,16 +962,20 @@ impl Workspace {
                             "Run recovery tests?"
                         },
                     ))
-                    .child(div().text_color(c.warning).child(if live.is_some() {
-                        format!("{:?}", self.nav.thread_at(key).provider)
-                    } else {
-                        "Codex · Example".into()
-                    })),
+                    .child(theme::badge(
+                        if live.is_some() {
+                            format!("{:?}", self.nav.thread_at(key).provider)
+                        } else {
+                            "Codex · Example".into()
+                        },
+                        c.warning,
+                        c.warning,
+                    )),
             )
             .child(
                 div()
                     .rounded(theme::CONTROL_RADIUS)
-                    .p(px(8.))
+                    .p(theme::ROW_INSET)
                     .bg(c.sidebar)
                     .font_family(theme::CODE)
                     .id("approval-details")
@@ -971,7 +985,7 @@ impl Workspace {
             )
             .child(
                 h_flex()
-                    .gap(px(8.))
+                    .gap(theme::CONTROL_GAP)
                     .child(
                         div()
                             .flex_1()

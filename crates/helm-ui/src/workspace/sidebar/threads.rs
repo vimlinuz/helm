@@ -176,9 +176,7 @@ impl Workspace {
                     div()
                         .ml(px(16.))
                         .py(px(4.))
-                        .text_size(theme::scaled(11.))
-                        .text_color(c.muted_foreground)
-                        .child(format!("Pinned   {pinned}"))
+                        .child(theme::section_label(format!("Pinned   {pinned}"), cx))
                         .into_any_element(),
                 );
             }
@@ -224,8 +222,8 @@ impl Workspace {
             if self.nav.selection.rename == Some(k) {
                 rows.push(
                     h_flex()
-                        .h(px(32.))
-                        .ml(px(6.))
+                        .h(theme::ROW_HEIGHT)
+                        .ml(theme::ROW_INSET)
                         .child(Input::new(&self.nav.field))
                         .into_any_element(),
                 );
@@ -241,15 +239,18 @@ impl Workspace {
             let row = h_flex()
                 .id(SharedString::from(format!("thread-{s}-{p}-{t}")))
                 .group("thread-row")
-                .h(px(32.))
-                .ml(px(6.))
-                .px(px(6.))
+                .h(theme::ROW_HEIGHT)
+                .ml(theme::ROW_INSET)
+                .px(theme::ROW_INSET)
                 .gap(px(6.))
                 .rounded(theme::CONTROL_RADIUS)
-                .cursor_pointer()
-                .hover(|style| style.bg(c.accent))
+                .when(!selected && !multi, |d| {
+                    d.hover(|style| style.bg(theme::row_hover(cx)))
+                })
                 .when(selected, |d| {
-                    d.bg(c.muted).border_1().border_color(c.border)
+                    d.bg(theme::row_selected(cx))
+                        .border_1()
+                        .border_color(c.border.opacity(0.7))
                 })
                 .when(multi, |d| {
                     d.bg(c.primary.opacity(0.16))
@@ -265,7 +266,9 @@ impl Workspace {
                         .when(!selected && !thread.unread && !multi, |d| {
                             d.text_color(c.muted_foreground)
                         })
-                        .when(thread.unread, |d| d.font_weight(FontWeight::SEMIBOLD))
+                        .when(selected || thread.unread || multi, |d| {
+                            d.font_weight(FontWeight::MEDIUM)
+                        })
                         .child(thread.title.clone()),
                 )
                 .when(thread.unread, |row| {
@@ -563,9 +566,9 @@ impl Workspace {
             })
         };
         v_flex()
-            .m(px(8.))
-            .p(px(6.))
-            .gap(px(6.))
+            .m(theme::INSET)
+            .p(theme::ROW_INSET)
+            .gap(theme::CONTROL_GAP)
             .rounded(theme::CONTROL_RADIUS)
             .border_1()
             .border_color(cx.theme().primary)
@@ -573,7 +576,11 @@ impl Workspace {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(format!("{} selected", keys.len()))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(format!("{} selected", keys.len())),
+                    )
                     .child(
                         Button::new("clear")
                             .ghost()
