@@ -295,6 +295,7 @@ fn transcript_row(
                                 });
                             }),
                     )
+                    .child(reply_button(workspace, key, i, "You", example))
                     .child(copy_message(i, text))
             },
             cx,
@@ -335,6 +336,13 @@ fn transcript_row(
                         )
                     },
                 )
+                .child(reply_button(
+                    workspace,
+                    key,
+                    i,
+                    provider,
+                    view.example.is_some(),
+                ))
                 .child(copy_message(i, markdown)),
             cx,
         ),
@@ -384,6 +392,38 @@ fn transcript_row(
                 .rounded(theme::CONTROL_RADIUS)
         })
         .child(row)
+}
+
+fn reply_button(
+    workspace: &Entity<Workspace>,
+    key: ThreadKey,
+    i: usize,
+    author: &'static str,
+    example: bool,
+) -> Button {
+    let owner = workspace.clone();
+    Button::new(("reply-to", i))
+        .ghost()
+        .compact()
+        .label("Reply")
+        .tooltip("Quote this message in the composer")
+        .on_click(move |_, w, cx| {
+            owner.update(cx, |s, cx| {
+                let Some(view) = s.transcripts.get(&key) else {
+                    return;
+                };
+                let entries = view
+                    .example
+                    .as_ref()
+                    .unwrap_or(&s.nav.thread_at(key).entries);
+                let Some(Entry::User { text, .. } | Entry::Assistant { markdown: text, .. }) =
+                    entries.get(i)
+                else {
+                    return;
+                };
+                s.quote_message(key, example, author, text.clone(), w, cx);
+            })
+        })
 }
 
 fn copy_message(i: usize, text: &str) -> impl IntoElement {
