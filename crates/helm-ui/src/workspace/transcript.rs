@@ -23,6 +23,7 @@ pub(super) struct TranscriptView {
     prompts: Vec<usize>,
     wheel: scrolling::Wheel,
     expanded: HashSet<usize>,
+    tool_groups: HashSet<usize>,
     find: Option<find::Find>,
     jump: Option<usize>,
     pub(super) example: Option<Vec<Entry>>,
@@ -115,6 +116,7 @@ impl Workspace {
                 prompts: timeline::prompt_indices(&thread.entries, 0).collect(),
                 wheel: Default::default(),
                 expanded: HashSet::new(),
+                tool_groups: HashSet::new(),
                 find: None,
                 jump: None,
                 example: None,
@@ -214,6 +216,7 @@ impl Workspace {
                             view.find = None;
                             view.composer.close_example();
                             view.expanded.clear();
+                            view.tool_groups.clear();
                             view.jump = None;
                             view.prompts.clear();
                             view.reset_scroll(0);
@@ -304,6 +307,12 @@ fn transcript_row(
         .and_then(find::Find::current)
         .or(view.jump)
         == Some(i);
+    if matches!(entries[i], Entry::Tool { .. }) {
+        let first = tool_group_start(entries, i);
+        if i != first && !view.tool_groups.contains(&first) {
+            return div().h(px(0.));
+        }
+    }
     let row = match &entries[i] {
         Entry::Summary(text) => v_flex()
             .border_l_2()
@@ -430,6 +439,8 @@ fn transcript_row(
             failed,
         } => {
             let open = view.expanded.contains(&i);
+            let group_start = tool_group_start(entries, i);
+            let group_open = view.tool_groups.contains(&group_start);
             let owner = workspace.clone();
             let call = tool(
                 i,
@@ -450,7 +461,7 @@ fn transcript_row(
                     cx.notify();
                 })
             });
-            let first = i == 0 || !matches!(entries[i - 1], Entry::Tool { .. });
+            let first = i == group_start;
             let last = !matches!(entries.get(i + 1), Some(Entry::Tool { .. }));
             let colors = &cx.theme().colors;
             v_flex()
@@ -464,10 +475,9 @@ fn transcript_row(
                 } else {
                     colors.sidebar
                 })
-                .when(first && !last, |d| {
+                .when(first, |d| {
                     let (count, failures) = group_summary(&entries[i..]);
                     let range = i..i + count;
-                    let collapse = range.clone().all(|index| view.expanded.contains(&index));
                     let owner = workspace.clone();
                     d.child(
                         h_flex()
@@ -478,7 +488,35 @@ fn transcript_row(
                             .border_color(colors.border)
                             .text_size(theme::scaled(12.))
                             .text_color(colors.muted_foreground)
-                            .child(format!("{count} tool calls"))
+                            .child(
+                                Button::new(("toggle-tool-group", i))
+                                    .compact()
+                                    .ghost()
+                                    .icon(if group_open {
+                                        IconName::ChevronDown
+                                    } else {
+                                        IconName::ChevronRight
+                                    })
+                                    .label(format!(
+                                        "{count} tool call{}",
+                                        if count == 1 { "" } else { "s" }
+                                    ))
+                                    .tooltip(if group_open {
+                                        "Hide tool calls"
+                                    } else {
+                                        "Show tool calls"
+                                    })
+                                    .on_click(move |_, _, cx| {
+                                        owner.update(cx, |this, cx| {
+                                            let state = this.transcripts.get_mut(&key).unwrap();
+                                            if !state.tool_groups.insert(i) {
+                                                state.tool_groups.remove(&i);
+                                            }
+                                            state.scroller.remeasure_items(range.clone());
+                                            cx.notify();
+                                        })
+                                    }),
+                            )
                             .when(failures > 0, |row| {
                                 row.child(
                                     div()
@@ -486,34 +524,10 @@ fn transcript_row(
                                         .child(format!("{failures} failed")),
                                 )
                             })
-                            .child(div().flex_1())
-                            .child(
-                                Button::new(("toggle-tools", i))
-                                    .compact()
-                                    .ghost()
-                                    .label(if collapse {
-                                        "Collapse all"
-                                    } else {
-                                        "Expand all"
-                                    })
-                                    .on_click(move |_, _, cx| {
-                                        owner.update(cx, |this, cx| {
-                                            let state = this.transcripts.get_mut(&key).unwrap();
-                                            if collapse {
-                                                state
-                                                    .expanded
-                                                    .retain(|index| !range.contains(index));
-                                            } else {
-                                                state.expanded.extend(range.clone());
-                                            }
-                                            state.scroller.remeasure_items(range.clone());
-                                            cx.notify();
-                                        })
-                                    }),
-                            ),
+                            .child(div().flex_1()),
                     )
                 })
-                .child(call)
+                .when(group_open, |d| d.child(call))
                 .into_any_element()
         }
     };
@@ -659,7 +673,15 @@ fn message(
 }
 
 // Keep each call in its own virtual row so search, timeline and forks share indices.
-fn group_summary(entries: &[Entry]) -> (usize, usize) {
+pub(super) fn tool_group_start(entries: &[Entry], index: usize) -> usize {
+    let mut start = index;
+    while start > 0 && matches!(entries[start - 1], Entry::Tool { .. }) {
+        start -= 1;
+    }
+    start
+}
+
+pub(super) fn group_summary(entries: &[Entry]) -> (usize, usize) {
     let mut count = 0;
     let mut failures = 0;
     for entry in entries {
@@ -692,9 +714,10 @@ fn tool(
         .hover(|s| s.bg(c.muted))
         .child(
             h_flex()
-                .h(px(30.))
+                .items_start()
                 .gap(px(8.))
                 .px(px(10.))
+                .py(px(7.))
                 .child(
                     Icon::new(if failed {
                         IconName::Close
@@ -704,13 +727,16 @@ fn tool(
                     .size(px(14.))
                     .text_color(if failed { c.danger } else { c.success }),
                 )
-                .child(div().min_w_0().truncate().child(summary.to_owned()))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .truncate()
                         .font_family(theme::CODE)
+                        .child(summary.to_owned()),
+                )
+                .child(
+                    div()
+                        .min_w_0()
                         .text_color(c.muted_foreground)
                         .child(detail.to_owned()),
                 )
@@ -805,7 +831,7 @@ pub(super) fn recovery_result() -> Vec<Entry> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, example, group_summary, turn_usage};
+    use super::{Entry, example, group_summary, tool_group_start, turn_usage};
     #[test]
     fn usage_label_shows_free_and_subcent_turns_only_when_reported() {
         let label = |cost_microusd| {
@@ -835,5 +861,8 @@ mod tests {
         assert_eq!(group_summary(&entries[1..]), (2, 1));
         assert_eq!(group_summary(&entries[2..]), (1, 0));
         assert_eq!(group_summary(&entries), (0, 0));
+        assert_eq!(tool_group_start(&entries, 1), 1);
+        assert_eq!(tool_group_start(&entries, 2), 1);
+        assert_eq!(tool_group_start(&entries, 0), 0);
     }
 }

@@ -137,7 +137,15 @@ impl Workspace {
         };
         view.find = None;
         view.jump = Some(i);
-        let expand = matches!(entry, Entry::Tool { .. }) && view.expanded.insert(i);
+        let mut expand = false;
+        if matches!(entry, Entry::Tool { .. }) {
+            let start = super::tool_group_start(entries, i);
+            let (count, _) = super::group_summary(&entries[start..]);
+            if view.tool_groups.insert(start) {
+                view.scroller.remeasure_items(start..start + count);
+            }
+            expand = view.expanded.insert(i);
+        }
         view.jump_to(i, expand);
         cx.notify();
     }

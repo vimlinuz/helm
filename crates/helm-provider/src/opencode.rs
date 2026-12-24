@@ -9,6 +9,23 @@ use tokio::{
     time::timeout,
 };
 
+struct ToolCall {
+    name: String,
+    command: Option<String>,
+}
+
+fn tool_command(data: &Value) -> Option<String> {
+    let command = data["input"]["command"]
+        .as_str()
+        .or_else(|| data["args"]["command"].as_str())
+        .or_else(|| data["arguments"]["command"].as_str())
+        .or_else(|| data["command"].as_str())
+        .or_else(|| data["input"]["cmd"].as_str())
+        .or_else(|| data["args"]["cmd"].as_str())
+        .or_else(|| data["input"].as_str())?;
+    (!command.trim().is_empty()).then(|| command.to_owned())
+}
+
 struct Api {
     client: Client,
     base: String,
@@ -441,7 +458,10 @@ impl Api {
                     "session.tool.input.started" => {
                         tools.insert(
                             field(data, "id")?.to_owned(),
-                            field(data, "name")?.to_owned(),
+                            ToolCall {
+                                name: field(data, "name")?.to_owned(),
+                                command: tool_command(data),
+                            },
                         );
                     }
                     "session.tool.called" => {
@@ -453,9 +473,11 @@ impl Api {
                         let duration_ms = called
                             .remove(field(data, "id")?)
                             .and_then(|start| event["created"].as_u64()?.checked_sub(start));
-                        let summary = tools
-                            .remove(field(data, "id")?)
-                            .unwrap_or_else(|| "OpenCode tool".into());
+                        let tool = tools.remove(field(data, "id")?);
+                        let summary = tool.map_or_else(
+                            || "OpenCode tool".into(),
+                            |tool| tool.command.unwrap_or(tool.name),
+                        );
                         let output = data["content"]
                             .as_array()
                             .into_iter()

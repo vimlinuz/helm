@@ -170,8 +170,15 @@ impl Workspace {
             find.position = 0;
         }
         if let Some(index) = find.current() {
-            let expand =
-                matches!(entries[index], Entry::Tool { .. }) && view.expanded.insert(index);
+            let mut expand = false;
+            if matches!(entries[index], Entry::Tool { .. }) {
+                let start = super::tool_group_start(entries, index);
+                let (count, _) = super::group_summary(&entries[start..]);
+                if view.tool_groups.insert(start) {
+                    view.scroller.remeasure_items(start..start + count);
+                }
+                expand = view.expanded.insert(index);
+            }
             view.jump_to(index, expand);
         }
         cx.notify();
@@ -226,8 +233,15 @@ impl TranscriptView {
                 s.remeasure_items(last..last + 1);
             }
             if let Some(i) = first_hit {
-                if matches!(entries[i], Entry::Tool { .. }) && self.expanded.insert(i) {
-                    s.remeasure_items(i..i + 1);
+                if matches!(entries[i], Entry::Tool { .. }) {
+                    let start = super::tool_group_start(entries, i);
+                    let (count, _) = super::group_summary(&entries[start..]);
+                    if self.tool_groups.insert(start) {
+                        s.remeasure_items(start..start + count);
+                    }
+                    if self.expanded.insert(i) {
+                        s.remeasure_items(i..i + 1);
+                    }
                 }
                 self.jump_to(i, false);
             } else if follow && !searching {
