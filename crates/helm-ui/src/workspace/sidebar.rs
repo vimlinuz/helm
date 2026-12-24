@@ -10,6 +10,7 @@ enum TreeResult {
     Merged,
 }
 use super::*;
+
 mod threads;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use helm_core::navigation::{Activity, Workspace as Model};
@@ -414,6 +415,11 @@ impl Workspace {
         self.nav.error = None;
         let request = self.nav.request;
         let dir = self.nav.current().projects[p].path.clone();
+        let feedback = match &action {
+            TreeAction::List => None,
+            TreeAction::Create(_) => Some(("Worktree created", "Could not create worktree")),
+            TreeAction::Merge(..) => Some(("Worktree merged", "Could not merge worktree")),
+        };
         let task = cx.background_executor().spawn(async move {
             match action {
                 TreeAction::List => worktrees::list(&dir).map(TreeResult::List),
@@ -427,6 +433,10 @@ impl Workspace {
         });
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
+            if let Some((success, failure)) = feedback {
+                let toast = git_toast(result.is_ok(), success, failure);
+                let _ = cx.update(|w, cx| w.push_notification(toast, cx));
+            }
             let _ = this.update_in(cx, |this, w, cx| {
                 if this.nav.request != request || this.nav.panel != Some(Panel::Trees(p)) {
                     return;

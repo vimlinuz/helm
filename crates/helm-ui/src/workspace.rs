@@ -9,7 +9,7 @@ use crate::theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     component::{
-        ActiveTheme, Icon, IconName, TitleBar,
+        ActiveTheme, Icon, IconName, TitleBar, WindowExt,
         button::{Button, ButtonVariants},
         h_flex, h_resizable, resizable_panel, v_flex,
     },
@@ -360,6 +360,19 @@ impl Render for Workspace {
                 root.child(panel)
             })
             .child(status_bar(self, cx))
+    }
+}
+
+fn git_toast(
+    ok: bool,
+    success: &'static str,
+    failure: &'static str,
+) -> gpui_kit::component::notification::Notification {
+    use gpui_kit::component::notification::Notification;
+    if ok {
+        Notification::success(success)
+    } else {
+        Notification::error(failure)
     }
 }
 

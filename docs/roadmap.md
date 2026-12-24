@@ -44,7 +44,7 @@ Estimated difficulty — Easy
 - [x] Open a project in an external editor
 - [x] Reveal a file in the system file manager
 - [x] Improve empty states
-- [ ] Toast notifications
+- [x] Toast notifications
 
 ## 2. Command palette
 
