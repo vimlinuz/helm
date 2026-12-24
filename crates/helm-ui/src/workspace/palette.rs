@@ -205,6 +205,17 @@ fn file_entry(path: &std::path::Path) -> Entry {
     )
 }
 
+fn navigation_row(key: &str, ctrl: bool, row: usize, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    match (key, ctrl) {
+        ("home", true) => Some(0),
+        ("end", true) => Some(last),
+        ("pageup", false) => Some(row.saturating_sub(8)),
+        ("pagedown", false) => Some((row + 8).min(last)),
+        _ => None,
+    }
+}
+
 impl Workspace {
     pub(super) fn open_palette(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if w.has_active_dialog(cx) {
@@ -277,7 +288,12 @@ impl Workspace {
                         return;
                     };
                     w.close_dialog(cx);
-                    if i < command_count {
+                    if i < command_count
+                        && !matches!(
+                            commands[i].target,
+                            Target::Git(review::GitCommand::ToggleStage(_))
+                        )
+                    {
                         let _ = owner.update(cx, |this, _| {
                             this.recent_commands.record(&commands[i].label)
                         });
@@ -314,6 +330,33 @@ impl Workspace {
                         Target::Command(action) => focus.dispatch_action(action.as_ref(), w, cx),
                     }
                 });
+            let navigation = state.clone();
+            let list = div()
+                .capture_key_down(move |event, w, cx| {
+                    let mods = event.keystroke.modifiers;
+                    if mods.alt || mods.platform || mods.shift {
+                        return;
+                    }
+                    let current = navigation.read(cx);
+                    let row = current.selected_index().map_or(0, |index| index.row);
+                    if let Some(next) = navigation_row(
+                        &event.keystroke.key,
+                        mods.control,
+                        row,
+                        current.matched_count(),
+                    ) {
+                        navigation.update(cx, |state, cx| {
+                            state.set_selected_index(
+                                Some(gpui_kit::component::IndexPath::new(next)),
+                                w,
+                                cx,
+                            );
+                        });
+                        cx.stop_propagation();
+                        w.prevent_default();
+                    }
+                })
+                .child(list);
             dialog
                 .title("Command palette")
                 .width(px(500.))
@@ -328,6 +371,18 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Target, commands, locations, ranked, score};
+    #[test]
+    fn navigation_clamps_and_leaves_text_editing_keys_alone() {
+        use super::navigation_row;
+        assert_eq!(navigation_row("end", true, 0, 0), None);
+        assert_eq!(navigation_row("end", true, 0, 12), Some(11));
+        assert_eq!(navigation_row("home", true, 5, 12), Some(0));
+        assert_eq!(navigation_row("home", false, 5, 12), None);
+        assert_eq!(navigation_row("pagedown", false, 0, 12), Some(8));
+        assert_eq!(navigation_row("pagedown", false, 8, 12), Some(11));
+        assert_eq!(navigation_row("pageup", false, 3, 12), Some(0));
+    }
+
     #[test]
     fn recent_commands_are_unique_bounded_and_context_sensitive() {
         let mut recent = super::RecentCommands::default();
