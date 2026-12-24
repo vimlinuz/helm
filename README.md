@@ -60,7 +60,10 @@ In Settings (Ctrl+,), adjust **Chat font** from 12 to 24 px. Click the size to r
 
 Use **UI zoom** in Settings or Ctrl+= and Ctrl+- to scale the interface from 80% to 130%. Ctrl+0 resets zoom. Terminal cells keep their fixed size.
 
-Press Ctrl+K to search commands. Type letters in order, such as `opstg` for Open settings. Use the arrow keys and Enter to
+Press Ctrl+K to search commands. The palette shows keyboard shortcuts beside
+bound actions and promotes up to five recently selected commands for this
+window. It excludes search queries, file paths and terminal input from recents.
+Type letters in order, such as `opstg` for Open settings. Use the arrow keys and Enter to
 run a command. Escape clears the search, then closes the palette.
 Search across workspaces, project paths and thread titles, including archived
 threads. Select a file from the active Git repository to preview it in Files.
