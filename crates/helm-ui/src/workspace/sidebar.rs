@@ -188,7 +188,14 @@ impl Navigation {
 
 impl Workspace {
     pub(super) fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.nav.light = !self.nav.light;
+        self.set_theme(!self.nav.light, cx);
+    }
+
+    pub(super) fn set_theme(&mut self, light: bool, cx: &mut Context<Self>) {
+        if self.nav.light == light {
+            return;
+        }
+        self.nav.light = light;
         theme::init(self.nav.light, self.nav.zoom_steps, cx);
         self.save_session();
         cx.refresh_windows();

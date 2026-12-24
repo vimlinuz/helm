@@ -9,6 +9,7 @@ struct Entry {
 }
 
 enum Target {
+    Theme(bool),
     RunTerminal,
     Git(review::GitCommand),
     Model(sidebar::ThreadKey, picker::Choice),
@@ -165,6 +166,8 @@ impl Workspace {
             self.nav.current().project().is_some(),
             self.nav.selected_thread().is_some(),
         );
+        entries.push(Entry::new("Use light theme".into(), Target::Theme(true)));
+        entries.push(Entry::new("Use dark theme".into(), Target::Theme(false)));
         if self.nav.current().project().is_some() {
             entries.push(Entry::new(
                 "Run terminal command…".into(),
@@ -210,7 +213,7 @@ impl Workspace {
             let commands = entries.clone();
             // Dispatch on the workspace after dismissal. The dialog owns keyboard focus.
             let list = Command::new(&state)
-                .placeholder("Search commands, workspaces, projects, threads or files")
+                .placeholder("Search commands, models, threads or files")
                 .max_h(px(320.))
                 .filterable(false)
                 .on_query(move |query, w, _| {
@@ -234,6 +237,9 @@ impl Workspace {
                                 this.cancel(w, cx);
                                 this.select_model(*key, choice.clone(), w, cx);
                             });
+                        }
+                        Target::Theme(light) => {
+                            let _ = owner.update(cx, |this, cx| this.set_theme(*light, cx));
                         }
                         Target::RunTerminal => {
                             let _ = owner.update(cx, |this, cx| this.command_dialog(w, cx));
