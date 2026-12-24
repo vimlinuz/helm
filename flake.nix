@@ -91,6 +91,7 @@
           ]);
 
         FONTCONFIG_FILE = fonts;
+        HELM_SPELL_DICT_DIR = "${pkgs.hunspellDicts.en_US}/share/hunspell";
         RUST_SRC_PATH = "${rust}/lib/rustlib/src/rust/library";
         LIBCLANG_PATH = "${pkgs.lib.getLib pkgs.llvmPackages.libclang}/lib";
         # GPUI loads graphics and window system libraries at runtime.

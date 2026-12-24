@@ -39,6 +39,7 @@ tokio = { version = "1", features = [
   "net",
 ] }
 tree-sitter-nix = "0.3"
+spellbook = "0.4.2"
 gpui-kit = { version = "1.1.0", features = [
   "tree-sitter-bash",
   "tree-sitter-c",

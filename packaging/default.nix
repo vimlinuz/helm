@@ -56,6 +56,7 @@ platform.buildRustPackage {
     wrapProgram "$out/bin/helm-desktop" \
       --suffix PATH : "${pkgs.lib.makeBinPath [ pkgs.git ]}" \
       --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath desktop}" \
+      --set HELM_SPELL_DICT_DIR "${pkgs.hunspellDicts.en_US}/share/hunspell" \
       --set-default FONTCONFIG_FILE "${fonts}"
     desktop-file-validate packaging/helm.desktop
     install -Dm644 packaging/helm.desktop "$out/share/applications/helm.desktop"

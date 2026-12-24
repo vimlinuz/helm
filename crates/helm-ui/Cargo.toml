@@ -15,6 +15,7 @@ markdown.workspace = true
 tempfile.workspace = true
 helm-core.workspace = true
 gpui-kit.workspace = true
+spellbook.workspace = true
 tree-sitter-nix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

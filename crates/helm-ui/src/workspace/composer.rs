@@ -4,6 +4,7 @@ mod editor;
 mod notifications;
 mod queue;
 mod repeat;
+mod spelling;
 use super::*;
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::{
@@ -52,6 +53,7 @@ impl Draft {
                 .default_value(initial)
                 .submit_on_enter(true)
                 .placeholder("Ask Helm to build, fix, or explain…")
+                .spell_checker(spelling::HelmSpellChecker::new())
         });
         cx.subscribe_in(
             &input,
