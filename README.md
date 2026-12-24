@@ -56,6 +56,8 @@ See the [validation notes](docs/progress.md) for the live test results.
 Scroll up to read earlier messages while a reply streams. Click **Latest**
 to return to the newest message and follow incoming replies.
 
+In Settings (Ctrl+,), adjust **Chat font** from 12 to 24 px. Click the size to reset it to 15 px.
+
 An unread dot appears beside the thread status. Project and workspace counts
 exclude archived threads. Open a thread to mark it read, or use its context menu.
 
