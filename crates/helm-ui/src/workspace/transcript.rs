@@ -435,6 +435,9 @@ fn transcript_row(
                 })
                 .when(first && !last, |d| {
                     let (count, failures) = group_summary(&entries[i..]);
+                    let range = i..i + count;
+                    let collapse = range.clone().all(|index| view.expanded.contains(&index));
+                    let owner = workspace.clone();
                     d.child(
                         h_flex()
                             .gap(px(10.))
@@ -451,7 +454,34 @@ fn transcript_row(
                                         .text_color(colors.danger)
                                         .child(format!("{failures} failed")),
                                 )
-                            }),
+                            })
+                            .child(div().flex_1())
+                            .child(
+                                Button::new(("toggle-tools", i))
+                                    .compact()
+                                    .ghost()
+                                    .label(if collapse {
+                                        "Collapse all"
+                                    } else {
+                                        "Expand all"
+                                    })
+                                    .on_click(move |_, _, cx| {
+                                        owner.update(cx, |this, cx| {
+                                            let state = this.transcripts.get_mut(&key).unwrap();
+                                            if collapse {
+                                                state
+                                                    .expanded
+                                                    .retain(|index| !range.contains(index));
+                                            } else {
+                                                state.expanded.extend(range.clone());
+                                            }
+                                            state.scroller.update(cx, |s, cx| {
+                                                s.remeasure_items(range.clone(), cx)
+                                            });
+                                            cx.notify();
+                                        })
+                                    }),
+                            ),
                     )
                 })
                 .child(call)
