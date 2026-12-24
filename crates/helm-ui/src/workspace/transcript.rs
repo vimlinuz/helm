@@ -318,7 +318,9 @@ fn transcript_row(
             h_flex()
                 .gap(px(4.))
                 .when(
-                    i + 1 == entries.len() && this.repeatable(key).is_some(),
+                    i + 1 == entries.len()
+                        && this.activity(key) == Activity::Completed
+                        && this.repeatable(key).is_some(),
                     |row| {
                         let owner = workspace.clone();
                         row.child(

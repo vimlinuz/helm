@@ -405,7 +405,13 @@ impl Workspace {
             effort: t.effort.clone(),
             read_only: t.read_only,
         };
-        self.prepare_prompt(key, item, false, w, cx);
+        if t.activity == Activity::Failed
+            && repeat::latest_prompt(&t.entries) == Some(item.text.as_str())
+        {
+            self.confirm_resend(key, item, true, w, cx);
+        } else {
+            self.prepare_prompt(key, item, false, w, cx);
+        }
     }
 
     fn submit_checked(
@@ -757,6 +763,9 @@ impl Workspace {
                 let can_restore=thread.draft.is_empty() && !thread.entries.is_empty();
                 row.child(v_flex().gap(px(5.)).child(div().text_color(c.warning).child("Check project changes before retrying. Nothing will be replayed automatically."))
                     .child(h_flex().flex_wrap().gap(px(6.))
+                        .when(self.repeatable(key).is_some(), |row| row.child(Button::new("retry-prompt").compact().label("Retry…")
+                            .disabled(busy).tooltip("Review and resend the last request")
+                            .on_click(cx.listener(move |this,_,w,cx| this.confirm_repeat(key,w,cx)))))
                         .child(Button::new("restore-prompt").compact().label("Restore prompt").disabled(!can_restore)
                             .tooltip("Copy the last prompt into an empty draft without sending")
                             .on_click(cx.listener(move |this,_,w,cx|{
