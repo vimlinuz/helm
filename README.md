@@ -105,6 +105,9 @@ Use **Regenerate** on the latest completed response to resend the prompt in
 the current session with current settings. Confirming adds a turn and keeps
 your draft. Finish queued work first. For images, edit and reattach instead.
 
+Consecutive tool calls share a header with call and failure counts. Click an
+individual call to inspect its output or jump to it from search.
+
 Open **Timeline** to jump to a prompt, response or tool call. Search the
 previews by text, type an entry number such as `#12`, or search `bookmarks`
 for starred messages. Use the arrow keys and Enter to jump.

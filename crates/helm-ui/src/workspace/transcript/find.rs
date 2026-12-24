@@ -216,6 +216,10 @@ impl TranscriptView {
             let follow = s.is_following_tail();
             if added > 0 {
                 s.append(added, cx);
+                // The previous tail loses bottom padding and can gain a group header.
+                if let Some(previous) = entries.len().checked_sub(added + 1) {
+                    s.remeasure_items(previous..previous + 1, cx);
+                }
             } else if let Some(last) = entries.len().checked_sub(1) {
                 s.remeasure_items(last..last + 1, cx);
             }

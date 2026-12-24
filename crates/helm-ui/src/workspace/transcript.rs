@@ -405,8 +405,8 @@ fn transcript_row(
         } => {
             let open = view.expanded.contains(&i);
             let owner = workspace.clone();
-            tool(i, summary, detail, output, (*exit_code, *failed), open, cx)
-                .on_click(move |_, _, cx| {
+            let call = tool(i, summary, detail, output, (*exit_code, *failed), open, cx).on_click(
+                move |_, _, cx| {
                     owner.update(cx, |this, cx| {
                         let state = this.transcripts.get_mut(&key).unwrap();
                         if !state.expanded.insert(i) {
@@ -417,7 +417,44 @@ fn transcript_row(
                         });
                         cx.notify();
                     })
+                },
+            );
+            let first = i == 0 || !matches!(entries[i - 1], Entry::Tool { .. });
+            let last = !matches!(entries.get(i + 1), Some(Entry::Tool { .. }));
+            let colors = &cx.theme().colors;
+            v_flex()
+                .border_x_1()
+                .border_t_1()
+                .border_color(colors.border)
+                .when(first, |d| d.rounded_t(theme::CONTROL_RADIUS))
+                .when(last, |d| d.rounded_b(theme::CONTROL_RADIUS).border_b_1())
+                .bg(if selected {
+                    colors.primary.opacity(0.16)
+                } else {
+                    colors.sidebar
                 })
+                .when(first && !last, |d| {
+                    let (count, failures) = group_summary(&entries[i..]);
+                    d.child(
+                        h_flex()
+                            .gap(px(10.))
+                            .px(px(10.))
+                            .py(px(6.))
+                            .border_b_1()
+                            .border_color(colors.border)
+                            .text_size(theme::scaled(12.))
+                            .text_color(colors.muted_foreground)
+                            .child(format!("{count} tool calls"))
+                            .when(failures > 0, |row| {
+                                row.child(
+                                    div()
+                                        .text_color(colors.danger)
+                                        .child(format!("{failures} failed")),
+                                )
+                            }),
+                    )
+                })
+                .child(call)
                 .into_any_element()
         }
     };
@@ -427,7 +464,7 @@ fn transcript_row(
                 && matches!(entries[i - 1], Entry::Tool { .. })
                 && matches!(entries[i], Entry::Tool { .. })
             {
-                4.
+                0.
             } else {
                 16.
             },
@@ -559,6 +596,23 @@ fn message(
     }
 }
 
+// Keep each call in its own virtual row so search, timeline and forks share indices.
+fn group_summary(entries: &[Entry]) -> (usize, usize) {
+    let mut count = 0;
+    let mut failures = 0;
+    for entry in entries {
+        let Entry::Tool {
+            failed, exit_code, ..
+        } = entry
+        else {
+            break;
+        };
+        count += 1;
+        failures += usize::from(*failed || exit_code.is_some_and(|n| n != 0));
+    }
+    (count, failures)
+}
+
 fn tool(
     i: usize,
     summary: &str,
@@ -572,10 +626,6 @@ fn tool(
     let failed = failed || code.is_some_and(|n| n != 0);
     v_flex()
         .id(("tool", i))
-        .rounded(theme::CONTROL_RADIUS)
-        .border_1()
-        .border_color(c.border)
-        .bg(c.sidebar)
         .cursor_pointer()
         .hover(|s| s.bg(c.muted))
         .child(
@@ -683,4 +733,25 @@ pub(super) fn recovery_result() -> Vec<Entry> {
             markdown: "All **3 recovery tests** passed. The rollback test forces `save_draft` to fail, reopens the database, and checks that both the original thread and its draft are still selected.".into(),
         },
     ]
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::{Entry, example, group_summary};
+    #[test]
+    fn stops_at_messages_and_counts_each_failed_call_once() {
+        let mut entries = example();
+        let Entry::Tool {
+            exit_code, failed, ..
+        } = &mut entries[1]
+        else {
+            unreachable!()
+        };
+        *exit_code = Some(1);
+        *failed = true;
+        entries.push(entries[1].clone());
+        assert_eq!(group_summary(&entries[1..]), (2, 1));
+        assert_eq!(group_summary(&entries[2..]), (1, 0));
+        assert_eq!(group_summary(&entries), (0, 0));
+    }
 }
