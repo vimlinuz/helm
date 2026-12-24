@@ -3141,6 +3141,7 @@ dependencies = [
  "tokio",
  "tree-sitter-nix",
  "vt100",
+ "zbus 5.19.0",
 ]
 
 [[package]]

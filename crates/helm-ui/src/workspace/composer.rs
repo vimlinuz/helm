@@ -1,6 +1,7 @@
 mod context;
 use context::ContextAction;
 mod editor;
+mod notifications;
 mod queue;
 use super::*;
 use gpui_kit::assets::IconName as Glyph;
@@ -490,6 +491,8 @@ impl Workspace {
         let view = self.transcripts.get_mut(&key).unwrap();
         let thread = self.nav.thread_mut(key);
         let before = thread.entries.len();
+        let stopping = view.composer.stop.is_none();
+        let mut approval_requested = false;
         let mut done = false;
         let mut checkpoint = None;
         for event in batch {
@@ -520,6 +523,7 @@ impl Workspace {
                     failed,
                 }),
                 Event::Approval(description, decision) => {
+                    approval_requested = true;
                     view.composer.approval = Some((description, decision));
                     thread.activity = Activity::Waiting;
                 }
@@ -545,6 +549,15 @@ impl Workspace {
         }
         thread.updated = SystemTime::now();
         let added = thread.entries.len() - before;
+        if done || approval_requested {
+            notifications::notify(
+                thread.provider,
+                thread.activity,
+                offscreen || !w.is_window_active() || self.expanded,
+                stopping,
+                cx,
+            );
+        }
         view.update_transcript(&thread.entries, added, cx);
         if done
             && self.nav.selected_thread().is_some_and(|(k, _)| k == key)

@@ -18,6 +18,7 @@ publish = false
 [workspace.dependencies]
 portable-pty = "0.9"
 vt100 = "0.16"
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 getrandom = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 rusqlite = "0.44"
