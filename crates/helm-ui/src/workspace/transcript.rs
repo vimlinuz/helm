@@ -261,9 +261,15 @@ fn transcript_row(
     let selected = view.find.as_ref().and_then(find::Find::current) == Some(i);
     let row = match &entries[i] {
         Entry::User { detail, text } => message(
-            "Developer",
+            "You",
             if show_times { detail } else { "" },
-            div().child(text.clone()),
+            div()
+                .min_w_0()
+                .px(px(14.))
+                .py(px(9.))
+                .rounded(px(14.))
+                .bg(cx.theme().muted)
+                .child(text.clone()),
             false,
             Some(text.clone()),
             i,
@@ -352,13 +358,15 @@ fn message(
         .line_height(theme::scaled(20.))
         .gap(px(8.))
         .text_color(c.muted_foreground)
+        .max_w(relative(1.))
+        .when(!assistant, |row| row.justify_end())
         .child(
             div()
                 .when(assistant, |d| d.text_color(c.primary))
                 .child(author),
         );
     if !detail.is_empty() {
-        meta = meta.child(detail.to_owned());
+        meta = meta.child(div().min_w_0().truncate().child(detail.to_owned()));
     }
     if let Some(value) = copy {
         meta = meta.child(
@@ -367,14 +375,17 @@ fn message(
                 .tooltip("Copy message"),
         );
     }
-    v_flex()
-        .gap(px(4.))
-        .when(!assistant, |d| {
-            d.pb(px(16.)).border_b_1().border_color(c.border)
-        })
-        .child(meta)
-        .child(body)
-        .into_any_element()
+    let column = v_flex().w_full().min_w_0().gap(px(4.));
+    if assistant {
+        // Keep full width for Markdown tables and scrollable code blocks.
+        column.child(meta).child(body).into_any_element()
+    } else {
+        column
+            .items_end()
+            .child(meta)
+            .child(div().max_w(relative(0.82)).min_w_0().child(body))
+            .into_any_element()
+    }
 }
 
 fn tool(
