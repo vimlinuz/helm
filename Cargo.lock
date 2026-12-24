@@ -3135,6 +3135,7 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "helm-core",
+ "markdown",
  "portable-pty",
  "serde_json",
  "tempfile",

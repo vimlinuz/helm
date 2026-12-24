@@ -18,6 +18,51 @@ fn summary(i: usize, entry: &Entry, marked: bool) -> String {
     format!("{star}#{} · {role} · {preview}", i + 1)
 }
 
+const TICK_HEIGHT: f32 = 6.;
+
+pub(super) fn prompt_indices(entries: &[Entry], start: usize) -> impl Iterator<Item = usize> + '_ {
+    entries[start..]
+        .iter()
+        .enumerate()
+        .filter_map(move |(i, entry)| matches!(entry, Entry::User { .. }).then_some(start + i))
+}
+
+fn preview_text(turn: &[Entry]) -> Option<(String, Option<String>)> {
+    let (Entry::User { text, .. }, rest) = turn.split_first()? else {
+        return None;
+    };
+    let prompt = text
+        .chars()
+        .take(512)
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let reply = rest
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::Assistant { markdown, .. } if !markdown.trim().is_empty() => Some(markdown),
+            _ => None,
+        })
+        .map(|markdown| {
+            // Only parse a bounded prefix, and only when the pointer pauses on this tick.
+            let prefix = markdown.chars().take(2048).collect::<String>();
+            let plain = match markdown::to_mdast(&prefix, &markdown::ParseOptions::default()) {
+                Ok(markdown::mdast::Node::Root(root)) => root
+                    .children
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                _ => prefix,
+            };
+            plain.split_whitespace().collect::<Vec<_>>().join(" ")
+        })
+        .filter(|s| !s.is_empty());
+    Some((prompt, reply))
+}
+
 impl Workspace {
     fn jump_to_entry(&mut self, key: ThreadKey, example: bool, i: usize, cx: &mut Context<Self>) {
         let Some(view) = self.transcripts.get_mut(&key) else {
@@ -40,30 +85,26 @@ impl Workspace {
         cx.notify();
     }
 
-    fn timeline_preview(&self, key: ThreadKey, example: bool, i: usize) -> Option<String> {
+    fn timeline_preview(
+        &self,
+        key: ThreadKey,
+        example: bool,
+        tick: usize,
+    ) -> Option<(String, Option<String>)> {
         let (selected, thread) = self.nav.selected_thread()?;
         let view = self.transcripts.get(&key)?;
         if key != selected || example != view.example.is_some() {
             return None;
         }
-        let entry = view.example.as_ref().unwrap_or(&thread.entries).get(i)?;
-        let mut label = summary(i, entry, !example && thread.bookmarks.contains(&i));
-        if let Entry::User {
-            tokens: Some(t), ..
-        } = entry
-        {
-            label.push_str(&format!("\n{}", turn_usage(*t)));
-        }
-        Some(label)
+        let entries = view.example.as_deref().unwrap_or(&thread.entries);
+        let start = *view.prompts.get(tick)?;
+        let end = view.prompts.get(tick + 1).copied().unwrap_or(entries.len());
+        preview_text(entries.get(start..end)?)
     }
 
-    pub(super) fn timeline_rail(
-        &self,
-        key: ThreadKey,
-        count: usize,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
+    pub(super) fn timeline_rail(&self, key: ThreadKey, cx: &Context<Self>) -> impl IntoElement {
         let example = self.transcripts[&key].example.is_some();
+        let count = self.transcripts[&key].prompts.len();
         let owner = cx.entity();
         let ticks = uniform_list(
             SharedString::from(format!("timeline-{key:?}-{example}")),
@@ -74,9 +115,11 @@ impl Workspace {
                 let thread = ws.nav.thread_at(key);
                 let colors = &cx.theme().colors;
                 range
-                    .map(|i| {
-                        let marked = !example && thread.bookmarks.contains(&i);
-                        let active = view.jump == Some(i);
+                    .map(|tick| {
+                        let i = view.prompts[tick];
+                        let end = view.prompts.get(tick + 1).copied().unwrap_or(usize::MAX);
+                        let marked = !example && thread.bookmarks.range(i..end).next().is_some();
+                        let active = view.jump.is_some_and(|j| (i..end).contains(&j));
                         let color = if marked {
                             colors.warning
                         } else if active {
@@ -91,7 +134,7 @@ impl Workspace {
                             .id(("timeline-tick", i))
                             .group("tick")
                             .w_full()
-                            .h(px(6.))
+                            .h(px(TICK_HEIGHT))
                             .pl(px(6.))
                             .cursor_pointer()
                             .child(
@@ -103,10 +146,30 @@ impl Workspace {
                             )
                             .tooltip(move |w, cx| {
                                 let ws = preview.read(cx);
-                                let label = ws
-                                    .timeline_preview(key, example, i)
-                                    .unwrap_or_else(|| "Entry unavailable".into());
-                                gpui_kit::component::tooltip::Tooltip::new(label).build(w, cx)
+                                let (prompt, reply) =
+                                    ws.timeline_preview(key, example, tick).unwrap_or_default();
+                                gpui_kit::component::tooltip::Tooltip::element(move |_, cx| {
+                                    v_flex()
+                                        .w(px(320.))
+                                        .py(px(5.))
+                                        .gap(px(4.))
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .child(prompt.clone()),
+                                        )
+                                        .when_some(reply.clone(), |card, text| {
+                                            card.child(
+                                                div()
+                                                    .text_color(cx.theme().muted_foreground)
+                                                    .text_ellipsis()
+                                                    .line_clamp(3)
+                                                    .child(text),
+                                            )
+                                        })
+                                })
+                                .build(w, cx)
                             })
                             .on_click(move |_, _, cx| {
                                 target.update(cx, |s, cx| s.jump_to_entry(key, example, i, cx))
@@ -122,7 +185,17 @@ impl Workspace {
             .top(px(16.))
             .bottom(px(16.))
             .w(px(23.))
-            .child(ticks)
+            .flex()
+            .flex_col()
+            .justify_center()
+            .child(
+                div()
+                    .w_full()
+                    .h(px(count as f32 * TICK_HEIGHT))
+                    .min_h_0()
+                    .max_h_full()
+                    .child(ticks),
+            )
     }
 
     pub(in crate::workspace) fn open_timeline(&self, w: &mut Window, cx: &mut Context<Self>) {
@@ -178,7 +251,52 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, summary};
+    use super::{Entry, preview_text, prompt_indices, summary};
+
+    #[test]
+    fn one_tick_per_prompt_even_with_tools_and_pending_replies() {
+        let mut entries = super::super::example();
+        let mut ticks: Vec<_> = prompt_indices(&entries, 0).collect();
+        assert_eq!(ticks, [0, 4]);
+        let (prompt, reply) = preview_text(&entries[4..]).unwrap();
+        assert!(prompt.starts_with("Run the recovery tests"));
+        assert_eq!(reply, None);
+        let start = entries.len();
+        entries.extend(super::super::recovery_result());
+        ticks.extend(prompt_indices(&entries, start));
+        assert_eq!(ticks, [0, 4]);
+        assert!(
+            preview_text(&entries[4..])
+                .unwrap()
+                .1
+                .unwrap()
+                .starts_with("All 3 recovery tests passed.")
+        );
+    }
+
+    #[test]
+    fn hover_only_includes_the_prompt_and_final_nonempty_reply() {
+        let reply = |s: &str| Entry::Assistant {
+            detail: "timestamp".into(),
+            markdown: s.into(),
+        };
+        let entries = [
+            Entry::User {
+                text: "hello\nα".into(),
+                detail: "model".into(),
+                tokens: None,
+            },
+            reply("working"),
+            Entry::Summary("summary".into()),
+            reply("**done** with [this](https://example.org)"),
+            reply(" "),
+        ];
+        assert_eq!(
+            preview_text(&entries),
+            Some(("hello α".into(), Some("done with this".into())))
+        );
+    }
+
     #[test]
     fn previews_preserve_entry_numbers_and_unicode() {
         let entry = Entry::User {

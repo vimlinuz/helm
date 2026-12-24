@@ -20,6 +20,7 @@ pub(super) struct TranscriptView {
     pub(super) composer: Composer,
     pub(super) progress: Option<Entity<TurnProgress>>,
     pub(super) scroller: ListState,
+    prompts: Vec<usize>,
     wheel: scrolling::Wheel,
     expanded: HashSet<usize>,
     find: Option<find::Find>,
@@ -111,6 +112,7 @@ impl Workspace {
                 progress: None,
                 composer: Composer::new(key, thread.draft.clone(), window, cx),
                 scroller: scrolling::list_state(thread.entries.len()),
+                prompts: timeline::prompt_indices(&thread.entries, 0).collect(),
                 wheel: Default::default(),
                 expanded: HashSet::new(),
                 find: None,
@@ -213,6 +215,7 @@ impl Workspace {
                             view.composer.close_example();
                             view.expanded.clear();
                             view.jump = None;
+                            view.prompts.clear();
                             view.reset_scroll(0);
                             cx.notify();
                         })),
@@ -245,6 +248,7 @@ impl Workspace {
                                     let view = this.transcripts.get_mut(&key).unwrap();
                                     let entries = example();
                                     view.composer.open_example(key, window, cx);
+                                    view.prompts = timeline::prompt_indices(&entries, 0).collect();
                                     view.reset_scroll(entries.len());
                                     view.example = Some(entries);
                                     cx.notify();
@@ -262,7 +266,7 @@ impl Workspace {
                 .flex_1()
                 .min_h_0()
                 .child(scrolling::viewport(scroller, key, provider, cx))
-                .child(self.timeline_rail(key, count, cx)),
+                .child(self.timeline_rail(key, cx)),
         )
         .child(footer)
         .into_any_element()
