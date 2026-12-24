@@ -22,6 +22,27 @@ pub(super) struct TranscriptView {
 }
 
 impl Workspace {
+    pub(super) fn quote_selection(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::base::TextSelection;
+        if w.has_active_dialog(cx) {
+            return;
+        }
+        let Some((key, _)) = self.nav.selected_thread() else {
+            return;
+        };
+        let Some(view) = self.transcripts.get(&key) else {
+            return;
+        };
+        let example = view.example.is_some();
+        let selected = TextSelection::selected_text(w, cx);
+        if selected.trim().is_empty() {
+            w.push_notification("Select message text before quoting", cx);
+            return;
+        }
+        self.quote_message(key, example, "Selection", selected, w, cx);
+        TextSelection::clear(w, cx);
+    }
+
     pub(super) fn conversation(
         &mut self,
         window: &mut Window,
@@ -270,7 +291,11 @@ fn transcript_row(
                 .py(px(9.))
                 .rounded(px(14.))
                 .bg(cx.theme().muted)
-                .child(text.clone()),
+                .child(
+                    gpui_kit::component::label::Label::new(text.clone())
+                        .id(("prompt-text", i))
+                        .selectable(true),
+                ),
             false,
             {
                 let owner = workspace.clone();
@@ -406,7 +431,7 @@ fn reply_button(
         .ghost()
         .compact()
         .label("Reply")
-        .tooltip("Quote this message in the composer")
+        .tooltip("Reply to the full message, or select text and press Ctrl+Shift+R")
         .on_click(move |_, w, cx| {
             owner.update(cx, |s, cx| {
                 let Some(view) = s.transcripts.get(&key) else {

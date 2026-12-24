@@ -21,6 +21,7 @@ use sidebar::{Navigation, Panel};
 actions!(
     helm,
     [
+        QuoteSelection,
         OpenPalette,
         PickModel,
         ToggleSidebar,
@@ -47,6 +48,7 @@ actions!(
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("ctrl-shift-r", QuoteSelection, None),
         KeyBinding::new("ctrl-k", OpenPalette, None),
         KeyBinding::new("ctrl-m", PickModel, None),
         KeyBinding::new("ctrl-shift-l", ToggleTheme, None),
@@ -348,6 +350,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NewThread, w, cx| this.new_thread(w, cx)))
             .on_action(cx.listener(|this, _: &AddProject, w, cx| this.show(Panel::Project, w, cx)))
             .on_action(cx.listener(|this, _: &Settings, w, cx| this.show(Panel::Settings, w, cx)))
+            .on_action(cx.listener(|this, _: &QuoteSelection, w, cx| this.quote_selection(w, cx)))
             .on_action(cx.listener(|this, _: &FindConversation, w, cx| this.open_find(w, cx)))
             .on_action(cx.listener(|this, _: &SearchThreads, w, cx| this.search_threads(w, cx)))
             .on_action(cx.listener(|this, _: &CancelPanel, w, cx| this.cancel(w, cx)))
