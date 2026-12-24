@@ -1,41 +1,30 @@
 use super::*;
-use helm_core::provider::Health;
-use std::{process::Stdio, time::Duration};
-use tokio::{process::Command, time::timeout};
+use helm_core::provider::{Health, Model};
+use std::time::Duration;
+use tokio::time::timeout;
 
-pub(super) async fn output(name: &str, args: &[&str]) -> Result<String> {
-    let out = Command::new(name)
-        .args(args)
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .output()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err("CLI check failed".into());
-    }
-    String::from_utf8(out.stdout).map_err(|_| "Invalid provider output".into())
-}
+mod command;
+mod parse;
 
-fn configured(raw: &str) -> Result<bool> {
-    let entries: Vec<serde_json::Value> =
-        serde_json::from_str(raw).map_err(|_| "Invalid account list")?;
-    Ok(entries.iter().any(|entry| {
-        entry["connections"]
-            .as_array()
-            .is_some_and(|c| !c.is_empty())
-    }))
-}
+use command::{CommandError, output};
+use parse::{configured, model_lines, version};
+
+const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
+const AUTH_TIMEOUT: Duration = Duration::from_secs(15);
+const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(12);
+const OPENCODE_API_TIMEOUT: Duration = Duration::from_secs(7);
 
 pub(super) async fn check(kind: ProviderKind) -> Health {
     let (name, install, login) = match kind {
-        ProviderKind::Codex => ("codex", "Install codex on PATH", "Run codex login"),
+        ProviderKind::Codex => (
+            "codex",
+            "Codex CLI not found on PATH · install Codex",
+            "Not authenticated · run codex login",
+        ),
         ProviderKind::OpenCode => (
             "opencode",
-            "Install opencode on PATH",
-            "No connection · opencode auth login",
+            "OpenCode CLI not found on PATH · install OpenCode",
+            "Not authenticated · run opencode auth login",
         ),
     };
     let mut health = Health {
@@ -44,68 +33,121 @@ pub(super) async fn check(kind: ProviderKind) -> Health {
         status: install,
         ready: false,
     };
-    let Ok(Ok(raw)) = timeout(Duration::from_secs(5), output(name, &["--version"])).await else {
-        return health;
+
+    let raw = match output(name, &["--version"], VERSION_TIMEOUT).await {
+        Ok(raw) => raw,
+        Err(CommandError::Missing) => return health,
+        Err(CommandError::TimedOut) => {
+            health.status = "Version check timed out · check the CLI installation";
+            return health;
+        }
+        Err(CommandError::OutputTooLarge | CommandError::InvalidUtf8) => {
+            health.status = "Invalid version response · update or reinstall the CLI";
+            return health;
+        }
+        Err(CommandError::Failed) => {
+            health.status = "Version check failed · check the CLI installation";
+            return health;
+        }
     };
-    health.version = raw
-        .split_whitespace()
-        .last()
-        .map(|v| v.chars().take(28).collect());
-    let probe = async {
+    health.version = version(&raw);
+    if health.version.is_none() {
+        health.status = "Unsupported version response · update or reinstall the CLI";
+        return health;
+    }
+
+    let authenticated = match timeout(AUTH_TIMEOUT, async {
         match kind {
             ProviderKind::Codex => codex::probe().await,
             ProviderKind::OpenCode => {
-                let raw =
-                    output(name, &["auth", "list", "--format", "json", "--standalone"]).await?;
-                configured(&raw)
+                let raw = output(
+                    name,
+                    &["auth", "list", "--format", "json", "--standalone"],
+                    AUTH_TIMEOUT,
+                )
+                .await
+                .map_err(|_| "authentication check failed")?;
+                configured(&raw).ok_or_else(|| "invalid authentication response".to_owned())
             }
         }
-    };
-
-    health.status = match timeout(Duration::from_secs(15), probe).await {
-        Ok(Ok(true)) => {
-            health.ready = true;
-            "Configured"
-        }
-        Ok(Ok(false)) => login,
-        Ok(Err(_)) => "Startup failed · check CLI configuration",
-        Err(_) => "Check timed out · refresh to retry",
-    };
-    let discover = async {
-        match kind {
-            ProviderKind::Codex => codex::models().await,
-            ProviderKind::OpenCode => {
-                if let Ok(Ok(models)) = timeout(Duration::from_secs(7), opencode::models()).await {
-                    return Ok(models);
+    })
+    .await
+    {
+        Ok(Ok(authenticated)) => authenticated,
+        Ok(Err(_)) => {
+            health.status = match kind {
+                ProviderKind::Codex => {
+                    "Could not verify Codex authentication · run codex login and retry"
                 }
-                let list = output("opencode", &["models", "--standalone"]).await?;
-                Ok(list
-                    .lines()
-                    .map(str::trim)
-                    .filter(|line| line.contains('/') && !line.contains(char::is_whitespace))
-                    .map(|line| helm_core::provider::Model {
-                        id: line.into(),
-                        efforts: vec![],
-                        default: false,
-                        ..Default::default()
-                    })
-                    .collect())
-            }
+                ProviderKind::OpenCode => {
+                    "Could not verify OpenCode authentication · check opencode auth login"
+                }
+            };
+            return health;
+        }
+        Err(_) => {
+            health.status = "Authentication check timed out · check provider setup and retry";
+            return health;
         }
     };
-    if let Ok(Ok(models)) = timeout(Duration::from_secs(12), discover).await {
-        health.models = models;
+    if !authenticated {
+        health.status = login;
+        return health;
+    }
+
+    health.ready = true;
+    match timeout(DISCOVERY_TIMEOUT, discover(kind)).await {
+        Ok(Ok(models)) if !models.is_empty() => {
+            health.models = models;
+            health.status = "Configured";
+        }
+        Ok(Ok(_)) => {
+            health.status = "Connected · no models available; check provider model configuration";
+        }
+        Ok(Err(DiscoveryError::TimedOut)) | Err(_) => {
+            health.status = "Connected · model discovery timed out; refresh to retry";
+        }
+        Ok(Err(DiscoveryError::Unavailable)) => {
+            health.status = "Connected · model list unavailable; check provider configuration";
+        }
+        Ok(Err(DiscoveryError::Invalid)) => {
+            health.status =
+                "Connected · invalid model list; update the CLI or check provider configuration";
+        }
     }
     health
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn only_count_configured_connections() {
-        assert!(!configured(r#"[{"connections":[]}]"#).unwrap());
-        assert!(configured(r#"[{"connections":[{}]}]"#).unwrap());
-        assert!(configured("invalid").is_err());
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DiscoveryError {
+    TimedOut,
+    Unavailable,
+    Invalid,
+}
+
+async fn discover(kind: ProviderKind) -> std::result::Result<Vec<Model>, DiscoveryError> {
+    match kind {
+        ProviderKind::Codex => codex::models()
+            .await
+            .map_err(|_| DiscoveryError::Unavailable),
+        ProviderKind::OpenCode => {
+            match timeout(OPENCODE_API_TIMEOUT, opencode::models()).await {
+                Ok(Ok(models)) if !models.is_empty() => return Ok(models),
+                Ok(Err(_)) | Ok(Ok(_)) => {}
+                Err(_) => {}
+            }
+            let raw = output(
+                "opencode",
+                &["models", "--standalone"],
+                OPENCODE_API_TIMEOUT,
+            )
+            .await
+            .map_err(|error| match error {
+                CommandError::TimedOut => DiscoveryError::TimedOut,
+                CommandError::OutputTooLarge | CommandError::InvalidUtf8 => DiscoveryError::Invalid,
+                CommandError::Missing | CommandError::Failed => DiscoveryError::Unavailable,
+            })?;
+            model_lines(&raw).ok_or(DiscoveryError::Invalid)
+        }
     }
 }
