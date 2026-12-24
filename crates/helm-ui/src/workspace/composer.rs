@@ -645,7 +645,10 @@ impl Workspace {
                     // A turn without a snapshot must not be charged to the next prompt.
                     let previous = thread.usage.take();
                     view.composer.usage_start = match thread.session_id.as_ref() {
-                        None => Some(Usage::default()),
+                        None => Some(Usage {
+                            cost_usd: Some(0.),
+                            ..Usage::default()
+                        }),
                         Some(old) if old == &id => previous,
                         _ => None,
                     };

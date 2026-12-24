@@ -147,6 +147,7 @@ fn commands(has_project: bool, has_thread: bool) -> Vec<Entry> {
     }
     if has_thread {
         items.insert(1, ("Choose provider and model", Box::new(PickModel)));
+        items.push(("Search conversation timeline", Box::new(OpenTimeline)));
         items.push(("Find in conversation", Box::new(FindConversation)));
         items.push(("Rename thread", Box::new(RenameThread)));
     }

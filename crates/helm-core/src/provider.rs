@@ -75,6 +75,9 @@ pub struct Usage {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TurnTokens {
+    /// Provider-reported cost in millionths of a US dollar.
+    #[serde(default)]
+    pub cost_microusd: Option<u64>,
     pub input: u64,
     pub output: u64,
 }
@@ -82,6 +85,13 @@ pub struct TurnTokens {
 impl Usage {
     pub fn tokens_since(&self, start: &Self) -> Option<TurnTokens> {
         Some(TurnTokens {
+            cost_microusd: start
+                .cost_usd
+                .zip(self.cost_usd)
+                .and_then(|(before, after)| {
+                    (before >= 0. && after >= before && after.is_finite())
+                        .then(|| ((after - before) * 1_000_000.).round() as u64)
+                }),
             input: self.input.checked_sub(start.input)?,
             output: self.output.checked_sub(start.output)?,
         })
@@ -103,6 +113,7 @@ fn snapshots_use_the_same_start_and_skip_counter_resets() {
     assert_eq!(
         current.tokens_since(&start),
         Some(TurnTokens {
+            cost_microusd: None,
             input: 7,
             output: 1
         })
@@ -110,4 +121,22 @@ fn snapshots_use_the_same_start_and_skip_counter_resets() {
     current.output = 12;
     assert_eq!(current.tokens_since(&start).unwrap().output, 4);
     assert_eq!(start.tokens_since(&current), None);
+}
+
+#[test]
+fn turn_cost_distinguishes_free_from_missing_and_reset_counters() {
+    let snapshot = |cost_usd| Usage {
+        cost_usd,
+        ..Usage::default()
+    };
+    let start = snapshot(Some(0.1));
+    let cost = |total| snapshot(total).tokens_since(&start).unwrap().cost_microusd;
+    assert_eq!(cost(Some(0.112345)), Some(12345));
+    assert_eq!(cost(Some(0.1)), Some(0));
+    assert_eq!(cost(Some(0.09)), None);
+    assert_eq!(cost(None), None);
+    assert_eq!(
+        start.tokens_since(&Usage::default()).unwrap().cost_microusd,
+        None
+    );
 }
