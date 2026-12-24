@@ -208,6 +208,8 @@ impl Workspace {
                     scroller,
                     move |i, _, cx| transcript_row(&workspace, key, provider, i, cx),
                 )
+                .with_jump_button_label("Scroll to latest message")
+                .with_jump_button_renderer(|button| button.compact().label("Latest"))
                 .with_list_style(StyleRefinement::default().py_0())
                 .with_row_style(StyleRefinement::default().px(px(24.)).pb_0())
                 .size_full(),
