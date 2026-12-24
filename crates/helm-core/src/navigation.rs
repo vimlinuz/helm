@@ -70,6 +70,13 @@ fn new_thread_id() -> String {
 }
 
 impl Project {
+    pub fn unread_count(&self) -> usize {
+        self.threads
+            .iter()
+            .filter(|t| t.unread && !t.archived && !t.removed)
+            .count()
+    }
+
     pub fn archive(&mut self, i: usize, archived: bool) {
         self.threads[i].archived = archived;
         if archived && self.active_thread == Some(i) {
@@ -367,4 +374,20 @@ fn fork_has_independent_identity_and_session() {
     assert_eq!(source.entries.len(), 2);
     assert_eq!(fork.entries, source.entries[..1]);
     assert!(fork.session_id.is_none() && fork.draft.is_empty());
+}
+
+#[test]
+fn unread_count_follows_visibility_and_selection() {
+    let mut ws = Workspace::new("Local".into());
+    let p = ws.open_project("/repo".into());
+    for title in ["First", "Second", "Third"] {
+        ws.create_thread(p, title);
+        ws.projects[p].threads.last_mut().unwrap().unread = true;
+    }
+    assert_eq!(ws.projects[p].unread_count(), 3);
+    ws.projects[p].archive(1, true);
+    ws.projects[p].remove(2);
+    assert_eq!(ws.projects[p].unread_count(), 1);
+    ws.select(p, 0);
+    assert_eq!(ws.projects[p].unread_count(), 0);
 }

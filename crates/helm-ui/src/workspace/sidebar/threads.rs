@@ -200,7 +200,6 @@ impl Workspace {
                     Activity::Running => (Glyph::CircleDot, c.primary),
                     Activity::Waiting => (Glyph::Diamond, c.warning),
                     Activity::Failed => (Glyph::CircleAlert, c.danger),
-                    _ if thread.unread => (Glyph::CircleDot, c.primary),
                     Activity::Completed => (Glyph::Check, c.success),
                     Activity::Idle => (Glyph::Circle, c.muted_foreground),
                 }
@@ -252,6 +251,15 @@ impl Workspace {
                         .when(thread.unread, |d| d.font_weight(FontWeight::SEMIBOLD))
                         .child(thread.title.clone()),
                 )
+                .when(thread.unread, |row| {
+                    row.child(
+                        div()
+                            .flex_shrink_0()
+                            .size(px(7.))
+                            .rounded_full()
+                            .bg(c.primary),
+                    )
+                })
                 .when(thread.pinned && !thread.archived, |d| {
                     d.child(Icon::new(Glyph::Pin).size(px(12.)))
                 })

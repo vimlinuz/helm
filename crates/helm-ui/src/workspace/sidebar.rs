@@ -783,7 +783,14 @@ impl Workspace {
                     Button::new(("space", i))
                         .ghost()
                         .compact()
-                        .label(space.name.clone())
+                        .label({
+                            let n: usize = space.projects.iter().map(|p| p.unread_count()).sum();
+                            if n == 0 {
+                                space.name.clone()
+                            } else {
+                                format!("{} · {n} unread", space.name)
+                            }
+                        })
                         .when(i == self.nav.active, |b| b.icon(IconName::Check))
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.nav.active = i;
@@ -850,6 +857,7 @@ impl Workspace {
         }
         for (p, hits) in matches {
             let project = &model.projects[p];
+            let unread = project.unread_count();
             let expanded = filtering || !nav.collapsed.contains(&(nav.active, p));
             let active = model.active_project == Some(p);
             let duplicate = model
@@ -900,6 +908,18 @@ impl Workspace {
                                     .when(active, |d| d.text_color(c.primary))
                                     .child(name),
                             )
+                            .when(unread > 0, |row| {
+                                row.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .rounded_full()
+                                        .px(px(6.))
+                                        .bg(c.primary.opacity(0.15))
+                                        .text_color(c.primary)
+                                        .text_size(px(11.))
+                                        .child(unread.to_string()),
+                                )
+                            })
                             .on_click(cx.listener(move |s, _, w, cx| {
                                 s.nav.current_mut().active_project = Some(p);
                                 s.save_session();
