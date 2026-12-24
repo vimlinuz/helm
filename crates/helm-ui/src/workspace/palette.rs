@@ -9,6 +9,7 @@ struct Entry {
 }
 
 enum Target {
+    Model(sidebar::ThreadKey, picker::Choice),
     File(std::path::PathBuf),
     Thread(sidebar::ThreadKey),
     Location(usize, Option<usize>),
@@ -162,6 +163,13 @@ impl Workspace {
             self.nav.current().project().is_some(),
             self.nav.selected_thread().is_some(),
         );
+        if let Some((key, _)) = self.nav.selected_thread() {
+            entries.extend(
+                self.palette_models(key)
+                    .into_iter()
+                    .map(|(label, choice)| Entry::new(label, Target::Model(key, choice))),
+            );
+        }
         entries.extend(locations(self.nav.spaces()));
         if let Some((repo, _)) = self
             .git_panel
@@ -203,6 +211,13 @@ impl Workspace {
                     };
                     w.close_dialog(cx);
                     match &commands[i].target {
+                        Target::Model(key, choice) => {
+                            let _ = owner.update(cx, |this, cx| {
+                                this.expanded = false;
+                                this.cancel(w, cx);
+                                this.select_model(*key, choice.clone(), w, cx);
+                            });
+                        }
                         Target::File(path) => {
                             let _ = owner.update(cx, |this, cx| this.preview_file(path, w, cx));
                         }
