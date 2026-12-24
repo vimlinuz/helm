@@ -25,6 +25,7 @@ pub enum Event {
         output: String,
         failed: bool,
         exit: Option<i32>,
+        duration_ms: Option<u64>,
     },
     Approval(String, oneshot::Sender<bool>),
     Finished(Result<(), String>),
