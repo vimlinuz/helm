@@ -37,6 +37,7 @@ actions!(
         AddProject,
         SearchThreads,
         FindConversation,
+        OpenTimeline,
         OpenEditor,
         ZoomIn,
         ZoomOut,
@@ -387,6 +388,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &AddProject, w, cx| this.show(Panel::Project, w, cx)))
             .on_action(cx.listener(|this, _: &Settings, w, cx| this.show(Panel::Settings, w, cx)))
             .on_action(cx.listener(|this, _: &QuoteSelection, w, cx| this.quote_selection(w, cx)))
+            .on_action(cx.listener(|this, _: &OpenTimeline, w, cx| this.open_timeline(w, cx)))
             .on_action(cx.listener(|this, _: &FindConversation, w, cx| this.open_find(w, cx)))
             .on_action(cx.listener(|this, _: &SearchThreads, w, cx| this.search_threads(w, cx)))
             .on_action(cx.listener(|this, _: &CancelPanel, w, cx| this.cancel(w, cx)))

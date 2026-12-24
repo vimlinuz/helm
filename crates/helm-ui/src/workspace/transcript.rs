@@ -194,14 +194,6 @@ impl Workspace {
             )
             .when(count > 0, |row| {
                 row.child(
-                    Button::new("timeline")
-                        .compact()
-                        .ghost()
-                        .label("Timeline")
-                        .tooltip("Jump to messages, bookmarks and tools")
-                        .on_click(cx.listener(move |s, _, w, cx| s.timeline(key, w, cx))),
-                )
-                .child(
                     Button::new("find-conversation")
                         .compact()
                         .ghost()
@@ -263,9 +255,17 @@ impl Workspace {
                 .into_any_element();
         }
         let pane = pane.children(bar);
-        pane.child(scrolling::viewport(scroller, key, provider, cx))
-            .child(footer)
-            .into_any_element()
+        pane.child(
+            div()
+                .relative()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(scrolling::viewport(scroller, key, provider, cx))
+                .child(self.timeline_rail(key, count, cx)),
+        )
+        .child(footer)
+        .into_any_element()
     }
 }
 
@@ -800,8 +800,22 @@ pub(super) fn recovery_result() -> Vec<Entry> {
 }
 
 #[cfg(test)]
-mod group_tests {
-    use super::{Entry, example, group_summary};
+mod tests {
+    use super::{Entry, example, group_summary, turn_usage};
+    #[test]
+    fn usage_label_shows_free_and_subcent_turns_only_when_reported() {
+        let label = |cost_microusd| {
+            turn_usage(helm_core::provider::TurnTokens {
+                input: 3,
+                output: 1,
+                cost_microusd,
+            })
+        };
+        assert_eq!(label(None), "3 in · 1 out tokens");
+        assert_eq!(label(Some(0)), "3 in · 1 out tokens · $0.00");
+        assert_eq!(label(Some(123)), "3 in · 1 out tokens · $0.000123");
+    }
+
     #[test]
     fn stops_at_messages_and_counts_each_failed_call_once() {
         let mut entries = example();

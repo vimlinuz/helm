@@ -111,7 +111,9 @@ individual call to inspect its output or jump to it from search.
 Hover over a prompt to see token counts and the turn cost in USD when reported.
 Helm subtracts the previous session total and skips missing or reset counters.
 
-Open **Timeline** to jump to a prompt, response or tool call. Search the
+Hover over a tick on the left edge of the chat to preview an entry. Click to
+jump to it. Starred entries have gold ticks. Scroll the rail for longer histories.
+Use **Ctrl+K → Search conversation timeline** to search the
 previews by text, type an entry number such as `#12`, or search `bookmarks`
 for starred messages. Use the arrow keys and Enter to jump.
 
