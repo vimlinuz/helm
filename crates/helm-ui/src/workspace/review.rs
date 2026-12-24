@@ -1,6 +1,7 @@
 use super::*;
 use gpui_kit::component::{
     Disableable,
+    clipboard::Clipboard,
     diff::{Diff, DiffFile, DiffMode, DiffState},
     input::{Input, InputEvent, InputState},
 };
@@ -508,6 +509,14 @@ impl Review {
                         cx.notify();
                     })),
             )
+            .when_some(change.path.to_str(), |row, path| {
+                row.child(
+                    Clipboard::new(SharedString::from(format!("copy-diff-path-{path}")))
+                        .value(path.to_owned())
+                        .tooltip("Copy relative file path")
+                        .accessibility_label("Copy relative file path"),
+                )
+            })
             .child(div().flex_1())
             .when(!staged && matches!(change.status, 'M' | 'D'), |d| {
                 d.child(

@@ -361,6 +361,14 @@ fn tool(
                         .text_color(c.muted_foreground)
                         .child(detail.to_owned()),
                 )
+                .when(!output.is_empty(), |row| {
+                    row.child(
+                        Clipboard::new(("copy-tool-output", i))
+                            .value(output.to_owned())
+                            .tooltip("Copy tool output")
+                            .accessibility_label("Copy tool output"),
+                    )
+                })
                 .child(
                     Icon::new(if open {
                         IconName::ChevronDown
