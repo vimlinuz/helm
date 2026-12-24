@@ -153,7 +153,8 @@ pub(super) fn viewport(
         div()
             .w_full()
             .min_w_0()
-            .px(px(24.))
+            .pl(px(super::timeline::CHAT_INSET))
+            .pr(px(24.))
             .on_scroll(move |event, w, cx| {
                 workspace.update(cx, |s, cx| {
                     let Some(view) = s.transcripts.get_mut(&key) else {

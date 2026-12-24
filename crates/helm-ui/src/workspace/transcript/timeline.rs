@@ -19,6 +19,63 @@ fn summary(i: usize, entry: &Entry, marked: bool) -> String {
 }
 
 const TICK_HEIGHT: f32 = 6.;
+const RAIL_WIDTH: f32 = 32.;
+pub(super) const CHAT_INSET: f32 = RAIL_WIDTH + 10.;
+
+fn tick_width(tick: usize, hovered: Option<usize>) -> f32 {
+    match hovered.map(|index| tick.abs_diff(index)) {
+        Some(0) => 24.,
+        Some(1) => 16.,
+        Some(2) => 10.,
+        _ => 8.,
+    }
+}
+
+struct Preview {
+    tick: usize,
+    prompt: SharedString,
+    reply: Option<SharedString>,
+}
+
+impl Preview {
+    fn card(&self, cx: &App) -> impl IntoElement {
+        let colors = &cx.theme().colors;
+        deferred(
+            anchored()
+                .anchor(Anchor::LeftCenter)
+                .offset(point(px(CHAT_INSET), px(TICK_HEIGHT / 2.)))
+                .snap_to_window_with_margin(px(8.))
+                .child(
+                    v_flex()
+                        .w(px(320.))
+                        .p(px(12.))
+                        .gap(px(4.))
+                        .rounded(px(12.))
+                        .shadow_lg()
+                        .bg(colors.popover)
+                        .border_1()
+                        .border_color(colors.border)
+                        .text_size(theme::scaled(13.))
+                        .text_color(colors.popover_foreground)
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(self.prompt.clone()),
+                        )
+                        .when_some(self.reply.clone(), |card, text| {
+                            card.child(
+                                div()
+                                    .text_color(colors.muted_foreground)
+                                    .text_ellipsis()
+                                    .line_clamp(3)
+                                    .child(text),
+                            )
+                        }),
+                ),
+        )
+    }
+}
 
 pub(super) fn prompt_indices(entries: &[Entry], start: usize) -> impl Iterator<Item = usize> + '_ {
     entries[start..]
@@ -46,7 +103,7 @@ fn preview_text(turn: &[Entry]) -> Option<(String, Option<String>)> {
             _ => None,
         })
         .map(|markdown| {
-            // Only parse a bounded prefix, and only when the pointer pauses on this tick.
+            // Only parse a bounded prefix, and only when the pointer enters this tick.
             let prefix = markdown.chars().take(2048).collect::<String>();
             let plain = match markdown::to_mdast(&prefix, &markdown::ParseOptions::default()) {
                 Ok(markdown::mdast::Node::Root(root)) => root
@@ -102,89 +159,116 @@ impl Workspace {
         preview_text(entries.get(start..end)?)
     }
 
-    pub(super) fn timeline_rail(&self, key: ThreadKey, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn timeline_rail(
+        &self,
+        key: ThreadKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        use gpui_kit::base::{Transition, transition};
         let example = self.transcripts[&key].example.is_some();
         let count = self.transcripts[&key].prompts.len();
         let owner = cx.entity();
-        let ticks = uniform_list(
-            SharedString::from(format!("timeline-{key:?}-{example}")),
-            count,
-            move |range, _, cx| {
-                let ws = owner.read(cx);
-                let view = &ws.transcripts[&key];
-                let thread = ws.nav.thread_at(key);
-                let colors = &cx.theme().colors;
-                range
-                    .map(|tick| {
-                        let i = view.prompts[tick];
-                        let end = view.prompts.get(tick + 1).copied().unwrap_or(usize::MAX);
-                        let marked = !example && thread.bookmarks.range(i..end).next().is_some();
-                        let active = view.jump.is_some_and(|j| (i..end).contains(&j));
-                        let color = if marked {
-                            colors.warning
-                        } else if active {
-                            colors.primary
+        let id = SharedString::from(format!("timeline-{key:?}-{example}"));
+        let hover = window.use_keyed_state(id.clone(), cx, |_, _| None::<Preview>);
+        let ticks = uniform_list(id, count, move |range, window, cx| {
+            let hovered = hover.read(cx).as_ref().map(|p| p.tick);
+            let motion = Transition::new(std::time::Duration::from_millis(150));
+            range
+                .map(|tick| {
+                    let ws = owner.read(cx);
+                    let view = &ws.transcripts[&key];
+                    let thread = ws.nav.thread_at(key);
+                    let i = view.prompts[tick];
+                    let end = view.prompts.get(tick + 1).copied().unwrap_or(usize::MAX);
+                    let marked = !example && thread.bookmarks.range(i..end).next().is_some();
+                    let active = view.jump.is_some_and(|j| (i..end).contains(&j));
+                    let visible = view
+                        .scroller
+                        .bounds_for_item(i)
+                        .is_some_and(|bounds| bounds.intersects(&view.scroller.viewport_bounds()));
+                    let width = transition(
+                        ElementId::from(("tick-width", tick)),
+                        tick_width(tick, hovered),
+                        motion.clone(),
+                        window,
+                        cx,
+                    );
+                    let opacity = transition(
+                        ElementId::from(("tick-opacity", tick)),
+                        if marked || active || hovered == Some(tick) {
+                            1_f32
+                        } else if visible {
+                            0.65
                         } else {
-                            colors.muted_foreground.opacity(0.36)
-                        };
-                        let hover = colors.foreground;
-                        let target = owner.clone();
-                        let preview = owner.clone();
-                        h_flex()
-                            .id(("timeline-tick", i))
-                            .group("tick")
-                            .w_full()
-                            .h(px(TICK_HEIGHT))
-                            .pl(px(6.))
-                            .cursor_pointer()
-                            .child(
-                                div()
-                                    .h(px(2.))
-                                    .w(px(if active || marked { 15. } else { 11. }))
-                                    .bg(color)
-                                    .group_hover("tick", move |d| d.bg(hover).w(px(16.))),
-                            )
-                            .tooltip(move |w, cx| {
-                                let ws = preview.read(cx);
-                                let (prompt, reply) =
-                                    ws.timeline_preview(key, example, tick).unwrap_or_default();
-                                gpui_kit::component::tooltip::Tooltip::element(move |_, cx| {
-                                    v_flex()
-                                        .w(px(320.))
-                                        .py(px(5.))
-                                        .gap(px(4.))
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(prompt.clone()),
-                                        )
-                                        .when_some(reply.clone(), |card, text| {
-                                            card.child(
-                                                div()
-                                                    .text_color(cx.theme().muted_foreground)
-                                                    .text_ellipsis()
-                                                    .line_clamp(3)
-                                                    .child(text),
-                                            )
-                                        })
-                                })
-                                .build(w, cx)
-                            })
-                            .on_click(move |_, _, cx| {
-                                target.update(cx, |s, cx| s.jump_to_entry(key, example, i, cx))
-                            })
-                    })
-                    .collect()
-            },
-        )
+                            0.25
+                        },
+                        motion.clone(),
+                        window,
+                        cx,
+                    );
+                    let colors = &cx.theme().colors;
+                    let color = if marked {
+                        colors.warning
+                    } else if active {
+                        colors.primary
+                    } else {
+                        colors.foreground
+                    };
+                    let target = owner.clone();
+                    let source = owner.clone();
+                    let state = hover.clone();
+                    div()
+                        .id(("timeline-tick", i))
+                        .w_full()
+                        .h(px(TICK_HEIGHT))
+                        .cursor_pointer()
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(6.))
+                                .top(px(2.))
+                                .h(px(2.))
+                                .rounded(px(1.))
+                                .w(px(width))
+                                .bg(color.opacity(opacity)),
+                        )
+                        .when_some(
+                            hover.read(cx).as_ref().filter(|p| p.tick == tick),
+                            |row, preview| row.child(preview.card(cx)),
+                        )
+                        .on_hover(move |inside, _, cx| {
+                            state.update(cx, |current, cx| {
+                                if *inside {
+                                    *current = source
+                                        .read(cx)
+                                        .timeline_preview(key, example, tick)
+                                        .map(|(prompt, reply)| Preview {
+                                            tick,
+                                            prompt: prompt.into(),
+                                            reply: reply.map(Into::into),
+                                        });
+                                } else if current.as_ref().is_some_and(|p| p.tick == tick) {
+                                    *current = None;
+                                } else {
+                                    return;
+                                }
+                                cx.notify();
+                            });
+                        })
+                        .on_click(move |_, _, cx| {
+                            target.update(cx, |s, cx| s.jump_to_entry(key, example, i, cx))
+                        })
+                })
+                .collect()
+        })
         .size_full();
         div()
             .absolute()
             .left_0()
             .top(px(16.))
             .bottom(px(16.))
-            .w(px(23.))
+            .w(px(RAIL_WIDTH))
             .flex()
             .flex_col()
             .justify_center()
@@ -252,6 +336,14 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{Entry, preview_text, prompt_indices, summary};
+
+    #[test]
+    fn hovered_tick_expands_with_symmetric_neighbors_and_clearance() {
+        let widths: Vec<_> = (0..7).map(|i| super::tick_width(i, Some(3))).collect();
+        assert_eq!(widths, [8., 10., 16., 24., 16., 10., 8.]);
+        assert_eq!(super::tick_width(0, None), 8.);
+        assert!(widths[3] + 6. < super::CHAT_INSET);
+    }
 
     #[test]
     fn one_tick_per_prompt_even_with_tools_and_pending_replies() {

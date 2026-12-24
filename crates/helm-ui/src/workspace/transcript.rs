@@ -266,7 +266,7 @@ impl Workspace {
                 .flex_1()
                 .min_h_0()
                 .child(scrolling::viewport(scroller, key, provider, cx))
-                .child(self.timeline_rail(key, cx)),
+                .child(self.timeline_rail(key, window, cx)),
         )
         .child(footer)
         .into_any_element()
