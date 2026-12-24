@@ -112,10 +112,21 @@ impl Workspace {
                 })
         });
     }
-    pub(super) fn fork_dialog(&self, k: ThreadKey, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn fork_dialog(
+        &self,
+        k: ThreadKey,
+        through: Option<usize>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let owner = cx.weak_entity();
         let project = &self.nav.spaces[k.0].projects[k.1];
         let t = &project.threads[k.2];
+        if !self.available(&[k]) || through.is_some_and(|end| !(1..=t.entries.len()).contains(&end))
+        {
+            w.push_notification("Wait for the active turn to finish before forking", cx);
+            return;
+        }
         let source = format!("{} / {}", project.name(), t.title);
         let count = t.entries.len();
         let title =
@@ -123,9 +134,13 @@ impl Workspace {
         let branch =
             cx.new(|cx| InputState::new(w, cx).placeholder("New branch, e.g. feat/sidebar"));
         let checkpoint = cx.new(|cx| {
-            InputState::new(w, cx).default_value(count.saturating_sub(1).max(1).to_string())
+            InputState::new(w, cx).default_value(
+                through
+                    .unwrap_or_else(|| count.saturating_sub(1).max(1))
+                    .to_string(),
+            )
         });
-        let partial = Rc::new(Cell::new(false));
+        let partial = Rc::new(Cell::new(through.is_some()));
         let isolated = Rc::new(Cell::new(false));
         let note = "History is copied locally. The next prompt starts a new provider session.";
         w.open_alert_dialog(cx, move |d, _, cx| {
