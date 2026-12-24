@@ -103,6 +103,8 @@ also maintains its own account and session data.
 
 ## Development
 
+See the [development roadmap](docs/roadmap.md) for the phased feature checklist.
+
 ```sh
 nix develop
 cargo run --locked
