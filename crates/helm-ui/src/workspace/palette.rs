@@ -9,6 +9,7 @@ struct Entry {
 }
 
 enum Target {
+    Git(review::GitCommand),
     Model(sidebar::ThreadKey, picker::Choice),
     File(std::path::PathBuf),
     Thread(sidebar::ThreadKey),
@@ -163,6 +164,15 @@ impl Workspace {
             self.nav.current().project().is_some(),
             self.nav.selected_thread().is_some(),
         );
+        if let Some(panel) = &self.git_panel {
+            entries.extend(
+                panel
+                    .read(cx)
+                    .git_commands()
+                    .into_iter()
+                    .map(|(label, cmd)| Entry::new(label, Target::Git(cmd))),
+            );
+        }
         if let Some((key, _)) = self.nav.selected_thread() {
             entries.extend(
                 self.palette_models(key)
@@ -217,6 +227,10 @@ impl Workspace {
                                 this.cancel(w, cx);
                                 this.select_model(*key, choice.clone(), w, cx);
                             });
+                        }
+                        Target::Git(command) => {
+                            let _ =
+                                owner.update(cx, |this, cx| this.run_git_command(command, w, cx));
                         }
                         Target::File(path) => {
                             let _ = owner.update(cx, |this, cx| this.preview_file(path, w, cx));

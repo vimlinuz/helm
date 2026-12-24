@@ -9,7 +9,54 @@ use gpui_kit::component::{
 use helm_core::git::{self, Action, Change, Repository};
 use std::path::PathBuf;
 
+pub(super) enum GitCommand {
+    Refresh,
+    ToggleStage(Change),
+    PrepareCommit,
+}
+
 impl Workspace {
+    pub(super) fn run_git_command(
+        &mut self,
+        command: &GitCommand,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(panel) = self.git_panel.clone() else {
+            return;
+        };
+        self.cancel(w, cx);
+        self.review = true;
+        panel.update(cx, |panel, cx| {
+            if panel.busy {
+                w.push_notification("Git is busy. Try again in a moment.", cx);
+                return;
+            }
+            match command {
+                GitCommand::Refresh => panel.refresh(None, w, cx),
+                GitCommand::ToggleStage(change) => {
+                    if panel.context().and_then(|(_, c)| c) != Some(change) {
+                        w.push_notification("The selected change has moved. Select it again.", cx);
+                        return;
+                    }
+                    let action = if change.staged {
+                        Action::Unstage(change.clone())
+                    } else {
+                        Action::Stage(change.clone())
+                    };
+                    panel.refresh(Some(action), w, cx);
+                }
+                GitCommand::PrepareCommit => {
+                    if panel.files {
+                        panel.set_files_mode(false, cx);
+                        panel.select(Some(0), cx);
+                    }
+                    panel.message.update(cx, |input, cx| input.focus(w, cx));
+                }
+            }
+        });
+    }
+
     pub(super) fn preview_file(
         &mut self,
         path: &std::path::Path,
@@ -77,6 +124,29 @@ pub(super) struct Review {
 }
 
 impl Review {
+    pub(super) fn git_commands(&self) -> Vec<(String, GitCommand)> {
+        if self.busy {
+            return vec![];
+        }
+        let mut commands = vec![("Git · Refresh changes".into(), GitCommand::Refresh)];
+        if let Some((repo, selected)) = self.context() {
+            if let Some(change) = selected.filter(|change| change.status != 'U') {
+                let verb = if change.staged { "Unstage" } else { "Stage" };
+                commands.push((
+                    format!("Git · {verb} {}", change.path.display()),
+                    GitCommand::ToggleStage(change.clone()),
+                ));
+            }
+            if repo.changes.iter().any(|change| change.staged) {
+                commands.push((
+                    "Git · Commit staged changes…".into(),
+                    GitCommand::PrepareCommit,
+                ));
+            }
+        }
+        commands
+    }
+
     fn set_files_mode(&mut self, files: bool, cx: &mut Context<Self>) {
         self.files = files;
         self.scroll.set_offset(Point::default());

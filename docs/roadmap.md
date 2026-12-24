@@ -56,7 +56,7 @@ Estimated difficulty — Medium
 - [x] Switch threads
 - [x] Search files
 - [x] Switch providers and models
-- [ ] Run Git commands
+- [x] Run Git commands
 - [ ] Run terminal commands
 - [ ] Switch themes
 - [ ] Recent commands
