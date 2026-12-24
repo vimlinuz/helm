@@ -171,6 +171,28 @@ impl Composer {
     }
 }
 
+fn quoted(author: &str, text: &str) -> String {
+    let mut result = format!("> {author}:\n");
+    for line in text.lines() {
+        result.push_str("> ");
+        result.push_str(line);
+        result.push('\n');
+    }
+    result.push('\n');
+    result
+}
+
+#[cfg(test)]
+mod quote_tests {
+    #[test]
+    fn preserves_multiline_quotes_and_leaves_space_to_type() {
+        assert_eq!(
+            super::quoted("You", "λ\r\n\r\n  code"),
+            "> You:\n> λ\n> \n>   code\n\n"
+        );
+    }
+}
+
 fn can_send(activity: Activity, text: &str) -> bool {
     !matches!(activity, Activity::Waiting | Activity::Running) && !text.trim().is_empty()
 }
@@ -269,6 +291,41 @@ impl Workspace {
             let _ = stop.send(());
             cx.notify();
         }
+    }
+
+    pub(super) fn quote_message(
+        &mut self,
+        key: ThreadKey,
+        example: bool,
+        author: &str,
+        text: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_kit::component::input::Position;
+        if self.nav.selected_thread().map(|(k, _)| k) != Some(key) || text.trim().is_empty() {
+            return;
+        }
+        let Some(view) = self.transcripts.get_mut(&key) else {
+            return;
+        };
+        if view.example.is_some() != example || view.composer.checking {
+            return;
+        }
+        let draft = &mut view.composer.draft;
+        draft.overlay = None;
+        draft.dismissed = true;
+        draft.error = None;
+        draft.input.update(cx, |input, cx| {
+            input.set_cursor_position(Position::default(), w, cx);
+            input.insert(quoted(author, &text), w, cx);
+            input.focus(w, cx);
+        });
+        if !example {
+            self.nav.thread_mut(key).draft = draft.input.read(cx).value().to_string();
+            self.save_session();
+        }
+        cx.notify();
     }
 
     pub(super) fn can_edit_message(&self, key: ThreadKey, cx: &App) -> bool {

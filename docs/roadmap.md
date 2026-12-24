@@ -70,7 +70,7 @@ Estimated difficulty — Medium
 - [x] Edit previous messages
 - [x] Regenerate responses
 - [x] Confirm retries of failed requests
-- [ ] Reply to messages
+- [x] Reply to messages
 - [ ] Quote selections
 - [ ] Fork directly from messages
 - [ ] Bookmark messages
