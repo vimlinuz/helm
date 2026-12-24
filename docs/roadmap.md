@@ -37,7 +37,7 @@ Estimated difficulty — Easy
 - [x] Jump to the previous or next match
 - [x] Scroll to the latest message
 - [x] Desktop notifications
-- [ ] Unread thread indicators
+- [x] Unread thread indicators
 - [ ] Adjustable font size
 - [ ] UI zoom controls
 - [ ] Recent projects menu

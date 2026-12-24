@@ -56,6 +56,9 @@ See the [validation notes](docs/progress.md) for the live test results.
 Scroll up to read earlier messages while a reply streams. Click **Latest**
 to return to the newest message and follow incoming replies.
 
+An unread dot appears beside the thread status. Project and workspace counts
+exclude archived threads. Open a thread to mark it read, or use its context menu.
+
 Helm sends Linux desktop notifications when a background turn finishes,
 fails or needs approval. Notifications show the provider and status only.
 The active conversation and manually stopped turns stay quiet. Delivery
