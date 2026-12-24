@@ -21,6 +21,9 @@ pub struct QueuedPrompt {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Thread {
+    /// Entries are append-only for the lifetime of the thread.
+    #[serde(default)]
+    pub bookmarks: std::collections::BTreeSet<usize>,
     #[serde(default)]
     pub attachments: Vec<PathBuf>,
     #[serde(default)]
@@ -89,6 +92,7 @@ impl Project {
         let t = &mut self.threads[i];
         t.removed = true;
         t.entries = Vec::new();
+        t.bookmarks.clear();
         t.draft = String::new();
         t.queue.clear();
         t.attachments.clear();
@@ -183,6 +187,7 @@ impl Workspace {
         let title = title.trim();
         p.active_thread = Some(p.threads.len());
         p.threads.push(Thread {
+            bookmarks: Default::default(),
             id: new_thread_id(),
             pinned: false,
             archived: false,
@@ -301,6 +306,11 @@ impl Thread {
             attachments: vec![],
             queue: vec![],
             read_only: self.read_only,
+            bookmarks: self
+                .bookmarks
+                .range(..count.min(self.entries.len()))
+                .copied()
+                .collect(),
             history_start: self.history_start.min(count),
             entries: self.entries.iter().take(count).cloned().collect(),
             model: self.model.clone(),
@@ -391,8 +401,11 @@ fn fork_has_independent_identity_and_session() {
         };
         2
     ];
+    source.bookmarks.extend([0, 1]);
     let fork = source.fork("Fork".into(), 1);
     assert_ne!(source.id, fork.id);
+    assert_eq!(fork.bookmarks, [0].into());
+    assert_eq!(source.bookmarks.len(), 2);
     assert_eq!(source.entries.len(), 2);
     assert_eq!(fork.entries, source.entries[..1]);
     assert!(fork.session_id.is_none() && fork.draft.is_empty());

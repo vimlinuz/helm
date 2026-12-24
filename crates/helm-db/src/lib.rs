@@ -250,6 +250,7 @@ mod tests {
             detail: String::new(),
             text: "hello".into(),
         });
+        t.bookmarks.insert(0);
         for i in 0..40 {
             session.spaces[1].projects[0].threads[0].draft = format!("draft {i}\nλ");
             store.save(session.clone());
@@ -274,6 +275,7 @@ mod tests {
         assert!(restored.picker.remember);
         let thread = restored.spaces[restored.active].thread().unwrap();
         assert_eq!(thread.id, id);
+        assert_eq!(thread.bookmarks, [0].into());
         assert_eq!(thread.attachments[0], std::path::Path::new("/tmp/test.md"));
         assert_eq!(thread.queue[0].text, "next");
         assert!(thread.queue[0].read_only);
