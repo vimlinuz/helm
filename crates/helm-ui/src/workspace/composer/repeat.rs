@@ -1,7 +1,7 @@
 use super::*;
 use gpui_kit::component::dialog::DialogButtonProps;
 
-fn latest_prompt(entries: &[Entry]) -> Option<&str> {
+pub(super) fn latest_prompt(entries: &[Entry]) -> Option<&str> {
     entries.iter().rev().find_map(|entry| match entry {
         Entry::User { text, .. } => Some(text.as_str()),
         _ => None,
@@ -18,7 +18,7 @@ impl Workspace {
             || t.removed
             || t.archived
             || !t.queue.is_empty()
-            || self.activity(key) != Activity::Completed
+            || !matches!(self.activity(key), Activity::Completed | Activity::Failed)
         {
             return None;
         }
@@ -43,13 +43,29 @@ impl Workspace {
             effort: t.effort.clone(),
             read_only: t.read_only,
         };
-        let count = t.entries.len();
+        self.confirm_resend(key, item, false, w, cx);
+    }
+
+    pub(super) fn confirm_resend(
+        &mut self,
+        key: ThreadKey,
+        item: QueuedPrompt,
+        from_draft: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let count = self.nav.thread_at(key).entries.len();
+        let activity = self.activity(key);
         let owner = cx.weak_entity();
-        let label = "Regenerate";
+        let (label, title) = if activity == Activity::Failed {
+            ("Retry", "Retry failed request?")
+        } else {
+            ("Regenerate", "Regenerate response?")
+        };
         w.open_alert_dialog(cx, move |d, _, _| {
             let owner = owner.clone();
             let item = item.clone();
-            d.centered().confirm().title(format!("{label} response?"))
+            d.centered().confirm().title(title)
                 .description(v_flex().gap(px(10.))
                     .child("Send this prompt again with the current settings? This adds a turn and may repeat commands, change files or incur charges.")
                     .child(div().id("repeat-text").max_h(px(144.)).overflow_y_scroll().child(item.text.clone())))
@@ -58,11 +74,16 @@ impl Workspace {
                     let _ = owner.update(cx, |this, cx| {
                         if this.nav.selected_thread().map(|(k, _)| k) != Some(key)
                             || this.nav.thread_at(key).entries.len() != count
-                            || this.repeatable(key) != Some(item.text.as_str()) || this.project_busy(key) {
+                            || this.activity(key) != activity || this.project_busy(key)
+                            || (!from_draft && this.repeatable(key) != Some(item.text.as_str())) {
                             w.push_notification("Conversation changed or project busy. Review before sending.", cx);
                             return;
                         }
-                        this.dispatch_prompt(key, item.clone(), w, cx);
+                        if from_draft {
+                            this.prepare_prompt(key, item.clone(), false, w, cx);
+                        } else {
+                            this.dispatch_prompt(key, item.clone(), w, cx);
+                        }
                     });
                     true
                 })

@@ -97,6 +97,10 @@ requires a desktop notification service on the session bus.
 
 ## Compose a prompt
 
+After a failure, **Retry** previews the last prompt before sending. Sending
+the same text from the composer also asks for confirmation. Check the project
+for partial changes first. Cancel leaves your draft and history alone.
+
 Use **Regenerate** on the latest completed response to resend the prompt in
 the current session with current settings. Confirming adds a turn and keeps
 your draft. Finish queued work first. For images, edit and reattach instead.

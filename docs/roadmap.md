@@ -69,7 +69,7 @@ Estimated difficulty — Medium
 
 - [x] Edit previous messages
 - [x] Regenerate responses
-- [ ] Confirm retries of failed requests
+- [x] Confirm retries of failed requests
 - [ ] Reply to messages
 - [ ] Quote selections
 - [ ] Fork directly from messages
