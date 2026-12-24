@@ -832,6 +832,7 @@ impl Workspace {
                 )
                 .when(self.nav.guide, |mut col| {
                     for (label, keys) in [
+                        ("Commands", "Ctrl+K"),
                         ("Project", "Ctrl+O"),
                         ("Thread", "Ctrl+N"),
                         ("Search threads", "Ctrl+Shift+F"),
