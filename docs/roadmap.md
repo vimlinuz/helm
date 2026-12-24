@@ -67,7 +67,7 @@ Estimated difficulty — Medium
 
 Estimated difficulty — Medium
 
-- [ ] Edit previous messages
+- [x] Edit previous messages
 - [ ] Regenerate responses
 - [ ] Confirm retries of failed requests
 - [ ] Reply to messages

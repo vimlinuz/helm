@@ -97,6 +97,10 @@ requires a desktop notification service on the session bus.
 
 ## Compose a prompt
 
+Click the pencil next to one of your messages to edit its text in an empty
+composer. Sending creates a new turn in the current thread and leaves the
+original exchange intact. Reattach images or files as needed.
+
 Use the expand icon for longer drafts. Enter inserts a newline in the expanded
 editor, Ctrl+Enter submits, and Escape collapses it. The compact editor uses
 Enter to submit and Shift+Enter for a newline.
