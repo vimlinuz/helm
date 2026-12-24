@@ -36,7 +36,7 @@ Estimated difficulty — Easy
 - [x] Search the current conversation with Ctrl+F
 - [x] Jump to the previous or next match
 - [x] Scroll to the latest message
-- [ ] Desktop notifications
+- [x] Desktop notifications
 - [ ] Unread thread indicators
 - [ ] Adjustable font size
 - [ ] UI zoom controls

@@ -56,6 +56,11 @@ See the [validation notes](docs/progress.md) for the live test results.
 Scroll up to read earlier messages while a reply streams. Click **Latest**
 to return to the newest message and follow incoming replies.
 
+Helm sends Linux desktop notifications when a background turn finishes,
+fails or needs approval. Notifications show the provider and status only.
+The active conversation and manually stopped turns stay quiet. Delivery
+requires a desktop notification service on the session bus.
+
 ## Compose a prompt
 
 Use the expand icon for longer drafts. Enter inserts a newline in the expanded
