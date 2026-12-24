@@ -42,7 +42,7 @@ Estimated difficulty — Easy
 - [x] UI zoom controls
 - [x] Recent projects menu
 - [x] Open a project in an external editor
-- [ ] Reveal a file in the system file manager
+- [x] Reveal a file in the system file manager
 - [ ] Improve empty states
 - [ ] Toast notifications
 
