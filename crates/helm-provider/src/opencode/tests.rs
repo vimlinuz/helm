@@ -23,7 +23,10 @@ fn fragmented_utf8_and_multiple_frames() {
 
 // Close each finite response so request order and the SSE socket are explicit.
 async fn request(server: &TcpListener, expected: &str) -> (TcpStream, Value) {
-    let (socket, _) = server.accept().await.unwrap();
+    let (socket, _) = timeout(Duration::from_secs(10), server.accept())
+        .await
+        .unwrap_or_else(|_| panic!("fixture request {expected} timed out"))
+        .unwrap();
     let mut reader = BufReader::new(socket);
     let mut line = String::new();
     reader.read_line(&mut line).await.unwrap();
@@ -229,4 +232,399 @@ fn catalog_preserves_variants_and_requires_explicit_zero_rates() {
     assert!(catalog_model(&data).unwrap().free);
     data["cost"] = json!([zero,{"input":1,"output":2}]);
     assert!(!catalog_model(&data).unwrap().free);
+}
+
+#[test]
+fn sse_rejects_invalid_and_oversized_events() {
+    let mut sse = Sse::default();
+    assert!(sse.feed(b"data: {not json}\n\n").is_err());
+    let big = "a".repeat(MAX_EVENT_BYTES + 8);
+    let mut sse = Sse::default();
+    assert!(sse.feed(big.as_bytes()).is_err());
+    let mut sse = Sse::default();
+    assert!(sse.feed(b"data: {\"type\":\"x\"}\n").unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn child_is_killed_and_reaped_on_cleanup() {
+    let mut child = Command::new("sh")
+        .args(["-c", "exec sleep 60"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    stop_child(&mut child).await;
+    assert!(child.try_wait().unwrap().is_some());
+}
+
+#[test]
+fn parse_listen_port_accepts_loopback_only_line() {
+    assert_eq!(
+        parse_listen_port("server listening on http://127.0.0.1:43123"),
+        Some(43123)
+    );
+    assert_eq!(
+        parse_listen_port("server listening on http://0.0.0.0:43123"),
+        None
+    );
+    assert_eq!(
+        parse_listen_port("server listening on http://127.0.0.1:0"),
+        None
+    );
+}
+
+#[tokio::test]
+async fn resolve_model_reports_disabled_and_missing() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = Api {
+        client: Client::builder().no_proxy().build().unwrap(),
+        base: format!("http://{}/api", server.local_addr().unwrap()),
+        password: "fixture".into(),
+    };
+    let task = tokio::spawn(async move {
+        let err = api
+            .resolve_model(Some("fixture/test"), None)
+            .await
+            .unwrap_err();
+        assert!(err.contains("disabled"));
+    });
+    let (socket, _) = request(&server, "GET /api/model").await;
+    reply(
+        socket,
+        r#"{"data":[{"id":"test","providerID":"fixture","enabled":false}]}"#,
+    )
+    .await;
+    task.await.unwrap();
+
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = Api {
+        client: Client::builder().no_proxy().build().unwrap(),
+        base: format!("http://{}/api", server.local_addr().unwrap()),
+        password: "fixture".into(),
+    };
+    let task = tokio::spawn(async move {
+        let err = api.resolve_model(None, None).await.unwrap_err();
+        assert!(err.contains("default model") || err.contains("No matching"));
+    });
+    let (socket, _) = request(&server, "GET /api/model/default").await;
+    reply(socket, r#"{"data":{}}"#).await;
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn session_resume_rejects_wrong_directory() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = Api {
+        client: Client::builder().no_proxy().build().unwrap(),
+        base: format!("http://{}/api", server.local_addr().unwrap()),
+        password: "fixture".into(),
+    };
+    let mut p = crate::tests::prompt();
+    p.provider = ProviderKind::OpenCode;
+    p.effort = None;
+    p.session = Some("s".into());
+    p.directory = "/expected".into();
+    let task = tokio::spawn(async move {
+        let err = api
+            .session(&p, &json!({"providerID":"fixture","id":"test"}))
+            .await
+            .unwrap_err();
+        assert!(err.contains("different directory"));
+    });
+    let (socket, _) = request(&server, "GET /api/session/s").await;
+    reply(
+        socket,
+        r#"{"data":{"id":"s","location":{"directory":"/other"}}}"#,
+    )
+    .await;
+    task.await.unwrap();
+}
+
+async fn raw_reply(socket: &mut TcpStream, headers: &str) {
+    socket.write_all(headers.as_bytes()).await.unwrap();
+}
+
+#[tokio::test]
+async fn stream_ignores_other_session_and_duplicate_events() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = Api {
+        client: Client::builder().no_proxy().build().unwrap(),
+        base: format!("http://{}/api", server.local_addr().unwrap()),
+        password: "fixture".into(),
+    };
+    let mut p = crate::tests::prompt();
+    p.provider = ProviderKind::OpenCode;
+    p.effort = None;
+    let (tx, mut events) = mpsc::channel(8);
+    let (_stop, cancel) = oneshot::channel();
+    let task = tokio::spawn(async move { api.chat(p, &tx, cancel).await });
+
+    let (socket, _) = request(&server, "GET /api/model/default").await;
+    reply(
+        socket,
+        r#"{"data":{"id":"test","providerID":"fixture","enabled":true}}"#,
+    )
+    .await;
+    let (socket, _) = request(&server, "POST /api/session").await;
+    reply(
+        socket,
+        r#"{"data":{"id":"s","location":{"directory":"/"}}}"#,
+    )
+    .await;
+    let Some(Event::Connected(_, ack)) = events.recv().await else {
+        panic!()
+    };
+    ack.send(true).unwrap();
+    let (mut stream, _) = request(&server, "GET /api/event").await;
+    raw_reply(
+        &mut stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    let (socket, _) = request(&server, "POST /api/session/s/prompt").await;
+    reply(socket, "{}").await;
+    let events_payload = [
+        json!({"type":"session.text.delta","data":{"sessionID":"other","assistantMessageID":"m","ordinal":0,"delta":"nope"}}),
+        json!({"type":"session.text.delta","data":{"sessionID":"s","assistantMessageID":"m","ordinal":0,"delta":"hi"}}),
+        json!({"type":"session.text.delta","data":{"sessionID":"s","assistantMessageID":"m","ordinal":0,"delta":"hi"}}),
+        json!({"type":"session.text.ended","data":{"sessionID":"s","assistantMessageID":"m","ordinal":0,"text":"hi"}}),
+        json!({"type":"session.execution.succeeded","data":{"sessionID":"s"}}),
+    ];
+    for event in events_payload {
+        stream
+            .write_all(format!("data: {event}\n\n").as_bytes())
+            .await
+            .unwrap();
+    }
+    assert!(matches!(events.recv().await, Some(Event::Text(t)) if t == "hi"));
+    task.await.unwrap().unwrap();
+    assert!(events.recv().await.is_none());
+}
+
+#[tokio::test]
+async fn stream_rejects_bad_content_type_and_disconnect() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = Api {
+        client: Client::builder().no_proxy().build().unwrap(),
+        base: format!("http://{}/api", server.local_addr().unwrap()),
+        password: "fixture".into(),
+    };
+    let mut p = crate::tests::prompt();
+    p.provider = ProviderKind::OpenCode;
+    p.effort = None;
+    let (tx, mut events) = mpsc::channel(8);
+    let (_stop, cancel) = oneshot::channel();
+    let task = tokio::spawn(async move { api.chat(p, &tx, cancel).await });
+    let (socket, _) = request(&server, "GET /api/model/default").await;
+    reply(
+        socket,
+        r#"{"data":{"id":"test","providerID":"fixture","enabled":true}}"#,
+    )
+    .await;
+    let (socket, _) = request(&server, "POST /api/session").await;
+    reply(
+        socket,
+        r#"{"data":{"id":"s","location":{"directory":"/"}}}"#,
+    )
+    .await;
+    let Some(Event::Connected(_, ack)) = events.recv().await else {
+        panic!()
+    };
+    ack.send(true).unwrap();
+    let (mut socket, _) = request(&server, "GET /api/event").await;
+    raw_reply(&mut socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}" ).await;
+    let err = task.await.unwrap().unwrap_err();
+    assert!(err.contains("event stream"));
+
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = Api {
+        client: Client::builder().no_proxy().build().unwrap(),
+        base: format!("http://{}/api", server.local_addr().unwrap()),
+        password: "fixture".into(),
+    };
+    let mut p = crate::tests::prompt();
+    p.provider = ProviderKind::OpenCode;
+    p.effort = None;
+    let (tx, mut events) = mpsc::channel(8);
+    let (_stop, cancel) = oneshot::channel();
+    let task = tokio::spawn(async move { api.chat(p, &tx, cancel).await });
+    let (socket, _) = request(&server, "GET /api/model/default").await;
+    reply(
+        socket,
+        r#"{"data":{"id":"test","providerID":"fixture","enabled":true}}"#,
+    )
+    .await;
+    let (socket, _) = request(&server, "POST /api/session").await;
+    reply(
+        socket,
+        r#"{"data":{"id":"s","location":{"directory":"/"}}}"#,
+    )
+    .await;
+    let Some(Event::Connected(_, ack)) = events.recv().await else {
+        panic!()
+    };
+    ack.send(true).unwrap();
+    let (mut stream, _) = request(&server, "GET /api/event").await;
+    raw_reply(
+        &mut stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    let (socket, _) = request(&server, "POST /api/session/s/prompt").await;
+    reply(socket, "{}").await;
+    stream
+        .write_all(b"data: {\"type\":\"session.execution.succeeded\"")
+        .await
+        .unwrap();
+    drop(stream);
+    let (interrupt, _) = request(&server, "POST /api/session/s/interrupt").await;
+    reply(interrupt, "{}").await;
+    let err = task.await.unwrap().unwrap_err();
+    assert!(err.contains("incomplete event"));
+}
+
+#[tokio::test]
+async fn stop_during_prompt_request_interrupts_after_active() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = Api {
+        client: Client::builder().no_proxy().build().unwrap(),
+        base: format!("http://{}/api", server.local_addr().unwrap()),
+        password: "fixture".into(),
+    };
+    let mut p = crate::tests::prompt();
+    p.provider = ProviderKind::OpenCode;
+    p.effort = None;
+    let (tx, mut events) = mpsc::channel(8);
+    let (stop, cancel) = oneshot::channel();
+    let task = tokio::spawn(async move { api.chat(p, &tx, cancel).await });
+    let (socket, _) = request(&server, "GET /api/model/default").await;
+    reply(
+        socket,
+        r#"{"data":{"id":"test","providerID":"fixture","enabled":true}}"#,
+    )
+    .await;
+    let (socket, _) = request(&server, "POST /api/session").await;
+    reply(
+        socket,
+        r#"{"data":{"id":"s","location":{"directory":"/"}}}"#,
+    )
+    .await;
+    let Some(Event::Connected(_, ack)) = events.recv().await else {
+        panic!()
+    };
+    ack.send(true).unwrap();
+    let (mut stream, _) = request(&server, "GET /api/event").await;
+    raw_reply(
+        &mut stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    let (socket, _) = request(&server, "POST /api/session/s/prompt").await;
+    stop.send(()).unwrap();
+    // Prompt request is in flight when stop arrives; adapter must still interrupt.
+    let (interrupt_socket, _) = request(&server, "POST /api/session/s/interrupt").await;
+    reply(interrupt_socket, "{}").await;
+    reply(socket, "{}").await;
+    let err = task.await.unwrap().unwrap_err();
+    assert!(err.contains("stopped"));
+}
+
+#[tokio::test]
+async fn authentication_failures_are_sanitized() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = Api {
+        client: Client::builder().no_proxy().build().unwrap(),
+        base: format!("http://{}/api", server.local_addr().unwrap()),
+        password: "fixture-secret".into(),
+    };
+    let task = tokio::spawn(async move {
+        let error = api
+            .request(api.client.get(format!("{}/model", api.base)))
+            .await
+            .unwrap_err();
+        assert!(error.contains("authentication"));
+        assert!(!error.contains("private-response"));
+    });
+    let (mut socket, _) = request(&server, "GET /api/model").await;
+    raw_reply(
+        &mut socket,
+        "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 16\r\n\r\nprivate-response",
+    )
+    .await;
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn form_created_is_reported_as_unsupported() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = Api {
+        client: Client::builder().no_proxy().build().unwrap(),
+        base: format!("http://{}/api", server.local_addr().unwrap()),
+        password: "fixture".into(),
+    };
+    let mut p = crate::tests::prompt();
+    p.provider = ProviderKind::OpenCode;
+    p.effort = None;
+    let (tx, mut events) = mpsc::channel(8);
+    let (_stop, cancel) = oneshot::channel();
+    let task = tokio::spawn(async move { api.chat(p, &tx, cancel).await });
+    let (socket, _) = request(&server, "GET /api/model/default").await;
+    reply(
+        socket,
+        r#"{"data":{"id":"test","providerID":"fixture","enabled":true}}"#,
+    )
+    .await;
+    let session_request = timeout(Duration::from_secs(3), server.accept()).await;
+    let Ok(Ok((socket, _))) = session_request else {
+        panic!(
+            "chat ended before session creation: {:?}",
+            task.await.unwrap()
+        );
+    };
+    let mut reader = BufReader::new(socket);
+    let mut line = String::new();
+    reader.read_line(&mut line).await.unwrap();
+    assert_eq!(line.trim(), "POST /api/session HTTP/1.1");
+    let mut length = 0;
+    loop {
+        line.clear();
+        assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length: ") {
+            length = n.trim().parse().unwrap();
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).await.unwrap();
+    let socket = reader.into_inner();
+    reply(
+        socket,
+        r#"{"data":{"id":"s","location":{"directory":"/"}}}"#,
+    )
+    .await;
+    let Some(Event::Connected(_, ack)) = events.recv().await else {
+        panic!()
+    };
+    ack.send(true).unwrap();
+    let (mut stream, _) = request(&server, "GET /api/event").await;
+    raw_reply(
+        &mut stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    let (socket, _) = request(&server, "POST /api/session/s/prompt").await;
+    reply(socket, "{}").await;
+    let event = json!({"type":"form.created","data":{"sessionID":"s","id":"f"}});
+    stream
+        .write_all(format!("data: {event}\n\n").as_bytes())
+        .await
+        .unwrap();
+    let (interrupt, _) = request(&server, "POST /api/session/s/interrupt").await;
+    reply(interrupt, "{}").await;
+    let err = task.await.unwrap().unwrap_err();
+    assert!(err.contains("interactive form"));
 }

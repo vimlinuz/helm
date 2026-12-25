@@ -2,12 +2,26 @@
 use super::*;
 use reqwest::{Client, RequestBuilder, Response};
 use serde_json::{Value, json};
-use std::{collections::HashMap, process::Stdio, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    process::Stdio,
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::Command,
     time::timeout,
 };
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const MODEL_TIMEOUT: Duration = Duration::from_secs(8);
+const SESSION_TIMEOUT: Duration = Duration::from_secs(20);
+const EVENT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const EVENT_HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(90);
+const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_EVENT_BYTES: usize = 16 * 1024 * 1024;
+const MAX_RECENT_EVENTS: usize = 4096;
+const STOPPED: &str = "OpenCode turn stopped.";
 
 struct ToolCall {
     name: String,
@@ -33,19 +47,42 @@ struct Api {
 }
 
 pub(super) async fn run(p: Prompt, tx: &Events, mut cancel: oneshot::Receiver<()>) -> Result<()> {
-    let (api, mut child) = tokio::select! {
-        _=&mut cancel=>return Err("Stopped during OpenCode startup.".into()),
-        result=launch(&p.directory)=>result?,
-    };
+    let (api, mut child) = launch_for_turn(&p.directory, &mut cancel).await?;
     let result = api.chat(p, tx, cancel).await;
-    let _ = child.kill().await;
+    stop_child(&mut child).await;
     result
 }
 
+async fn stop_child(child: &mut tokio::process::Child) {
+    if !matches!(child.try_wait(), Ok(Some(_))) {
+        let _ = child.kill().await;
+    }
+    let _ = child.wait().await;
+}
+
 async fn launch(directory: &std::path::Path) -> Result<(Api, tokio::process::Child)> {
+    launch_inner(directory, None).await
+}
+
+async fn launch_for_turn(
+    directory: &std::path::Path,
+    cancel: &mut oneshot::Receiver<()>,
+) -> Result<(Api, tokio::process::Child)> {
+    launch_inner(directory, Some(cancel)).await
+}
+
+async fn launch_inner(
+    directory: &std::path::Path,
+    cancel: Option<&mut oneshot::Receiver<()>>,
+) -> Result<(Api, tokio::process::Child)> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
     let password = format!("{:032x}", u128::from_ne_bytes(bytes));
+    let client = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())?;
     let mut child = Command::new("opencode")
         .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
         .current_dir(directory)
@@ -60,49 +97,77 @@ async fn launch(directory: &std::path::Path) -> Result<(Api, tokio::process::Chi
     let mut lines = BufReader::new(child.stdout.take().ok_or("No OpenCode stdout")?).lines();
     let startup = async {
         while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
-            if let Some(port) = line.strip_prefix("server listening on http://127.0.0.1:")
-                && let Ok(port) = port.trim().parse::<u16>()
-            {
+            if let Some(port) = parse_listen_port(&line) {
                 return Ok(port);
             }
         }
         Err("OpenCode exited before startup. Helm requires OpenCode 2.5.".to_owned())
     };
-    let port = timeout(Duration::from_secs(30), startup)
-        .await
-        .map_err(|_| "OpenCode startup timed out")??;
+    let startup = timeout(Duration::from_secs(30), startup);
+    let result = if let Some(cancel) = cancel {
+        tokio::select! {
+            biased;
+            _ = &mut *cancel => Err("Stopped during OpenCode startup.".to_owned()),
+            result = startup => match result {
+                Ok(result) => result,
+                Err(_) => Err("OpenCode startup timed out".to_owned()),
+            },
+        }
+    } else {
+        match startup.await {
+            Ok(result) => result,
+            Err(_) => Err("OpenCode startup timed out".to_owned()),
+        }
+    };
+    let port = match result {
+        Ok(port) => port,
+        Err(error) => {
+            stop_child(&mut child).await;
+            return Err(error);
+        }
+    };
     tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
     let api = Api {
-        client: Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| e.to_string())?,
+        client,
         base: format!("http://127.0.0.1:{port}/api"),
         password,
     };
     Ok((api, child))
 }
 
+fn parse_listen_port(line: &str) -> Option<u16> {
+    let port = line
+        .trim()
+        .strip_prefix("server listening on http://127.0.0.1:")?;
+    let port = port.trim().parse::<u16>().ok()?;
+    (port != 0).then_some(port)
+}
+
 pub(super) async fn models() -> Result<Vec<helm_core::provider::Model>> {
     let (api, mut child) = launch(std::path::Path::new("/")).await?;
-    let data = api
-        .request(api.client.get(format!("{}/model", api.base)))
-        .await?
-        .json::<Value>()
-        .await
-        .map_err(|_| "Invalid model list")?;
-    let _ = child.kill().await;
-    let models: Vec<_> = data["data"]
-        .as_array()
-        .ok_or("Missing models")?
-        .iter()
-        .filter_map(catalog_model)
-        .collect();
-    if !models.iter().any(|m| !m.disabled) {
-        return Err("No models".into());
+    let result = async {
+        let response = api
+            .request(
+                api.client
+                    .get(format!("{}/model", api.base))
+                    .timeout(REQUEST_TIMEOUT),
+            )
+            .await?;
+        let data = api.json(response, "Invalid model list").await?;
+        let models: Vec<_> = data["data"]
+            .as_array()
+            .ok_or("Missing models")?
+            .iter()
+            .filter_map(catalog_model)
+            .collect();
+        if !models.iter().any(|m| !m.disabled) {
+            return Err("No models".into());
+        }
+        Ok(models)
     }
-    Ok(models)
+    .await;
+    stop_child(&mut child).await;
+    result
 }
 
 fn catalog_model(m: &Value) -> Option<helm_core::provider::Model> {
@@ -197,6 +262,43 @@ fn identifier(value: &str) -> Result<&str> {
     Ok(value)
 }
 
+fn event_fingerprint(event: &Value) -> String {
+    if let Some(id) = event["id"].as_str().filter(|s| !s.is_empty()) {
+        return format!("id:{id}");
+    }
+    let data = &event["data"];
+    let mut parts = vec![
+        event["type"].as_str().unwrap_or_default().to_owned(),
+        data["sessionID"].as_str().unwrap_or_default().to_owned(),
+    ];
+    for key in [
+        "id",
+        "assistantMessageID",
+        "ordinal",
+        "requestID",
+        "messageID",
+    ] {
+        if let Some(v) = data.get(key)
+            && !v.is_null()
+        {
+            parts.push(v.to_string());
+        }
+    }
+    if let Some(created) = event["created"].as_u64() {
+        parts.push(created.to_string());
+    }
+    if let Some(delta) = data["delta"].as_str() {
+        parts.push(delta.to_owned());
+    }
+    if let Some(text) = data["text"].as_str() {
+        parts.push(text.to_owned());
+    }
+    if parts.len() <= 2 {
+        return event.to_string();
+    }
+    parts.join("|")
+}
+
 fn model(value: &str) -> Result<Value> {
     let (provider, id) = value
         .split_once('/')
@@ -231,10 +333,15 @@ impl Api {
             .await
             .map_err(|e| format!("OpenCode request failed: {}", e.without_url()))?;
         if !response.status().is_success() {
-            return Err(format!(
-                "OpenCode returned {}. Check your session, model and provider configuration.",
-                response.status()
-            ));
+            let status = response.status();
+            return Err(match status.as_u16() {
+                401 | 403 => "OpenCode authentication was rejected. Check local server authentication.".into(),
+                404 => "OpenCode resource was not found. The session may be unavailable; create a new thread or refresh models.".into(),
+                429 => "OpenCode is rate limiting requests. Wait and try again manually.".into(),
+                _ => format!(
+                    "OpenCode returned {status}. Check your session, model and provider configuration."
+                ),
+            });
         }
         Ok(response)
     }
@@ -243,9 +350,32 @@ impl Api {
             self.client
                 .post(format!("{}{path}", self.base))
                 .json(&body)
-                .timeout(Duration::from_secs(30)),
+                .timeout(REQUEST_TIMEOUT),
         )
         .await
+    }
+    async fn post_no_body(&self, path: &str) -> Result<Response> {
+        self.request(
+            self.client
+                .post(format!("{}{path}", self.base))
+                .json(&json!({}))
+                .timeout(REQUEST_TIMEOUT),
+        )
+        .await
+    }
+    async fn json(&self, mut response: Response, invalid: &str) -> Result<Value> {
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| format!("OpenCode response failed: {}", e.without_url()))?
+        {
+            if bytes.len().saturating_add(chunk.len()) > MAX_EVENT_BYTES {
+                return Err("OpenCode response exceeded 16 MiB".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice(&bytes).map_err(|_| invalid.into())
     }
     // OpenCode can start listening before plugins publish the model catalog.
     // Check availability without ever retrying a submitted prompt.
@@ -256,66 +386,85 @@ impl Api {
         } else {
             "/model/default"
         };
+        let mut last: Option<String> = None;
         let check = async {
             loop {
+                let response = self
+                    .request(
+                        self.client
+                            .get(format!("{}{path}", self.base))
+                            .timeout(REQUEST_TIMEOUT),
+                    )
+                    .await?;
                 let snapshot = self
-                    .request(self.client.get(format!("{}{path}", self.base)))
-                    .await?
-                    .json::<Value>()
-                    .await
-                    .map_err(|_| "Invalid OpenCode model inventory")?;
+                    .json(response, "Invalid OpenCode model inventory")
+                    .await?;
                 let data = &snapshot["data"];
                 let candidate = match &selected {
-                    None => Some(data),
+                    None if data.is_object() && !data.as_object().is_some_and(|m| m.is_empty()) => {
+                        Some(data)
+                    }
+                    None => None,
                     Some(wanted) => data.as_array().and_then(|items| {
                         items.iter().find(|m| {
                             m["id"] == wanted["id"] && m["providerID"] == wanted["providerID"]
                         })
                     }),
                 };
-                if let Some(m) = candidate
-                    && m["enabled"] != false
-                    && let (Some(provider), Some(id)) = (m["providerID"].as_str(), m["id"].as_str())
-                    && !provider.is_empty()
-                    && !id.is_empty()
-                {
-                    let mut reference = json!({"providerID":provider,"id":id});
-                    if let Some(v) = variant
-                        && !m["variants"]
-                            .as_array()
-                            .is_some_and(|a| a.iter().any(|item| item["id"] == v))
-                    {
-                        return Err(
-                            "OpenCode no longer offers this variant. Select Auto or another model."
-                                .into(),
+                if let Some(m) = candidate {
+                    if m["enabled"] == false {
+                        last = Some(
+                            "The selected OpenCode model is disabled. Choose another model.".into(),
                         );
+                    } else if let (Some(provider), Some(id)) =
+                        (m["providerID"].as_str(), m["id"].as_str())
+                        && !provider.is_empty()
+                        && !id.is_empty()
+                    {
+                        let mut reference = json!({"providerID":provider,"id":id});
+                        if let Some(v) = variant {
+                            if !m["variants"]
+                                .as_array()
+                                .is_some_and(|a| a.iter().any(|item| item["id"] == v))
+                            {
+                                return Err(
+                                    "OpenCode no longer offers this variant. Select Auto or another model."
+                                        .into(),
+                                );
+                            }
+                            reference["variant"] = json!(v);
+                        } else if let Some(v) = m["variant"].as_str() {
+                            reference["variant"] = json!(v);
+                        }
+                        return Ok(reference);
+                    } else {
+                        last = Some("OpenCode returned an invalid model entry. Check provider configuration.".into());
                     }
-                    if let Some(variant) = variant.or_else(|| m["variant"].as_str()) {
-                        reference["variant"] = json!(variant);
-                    }
-                    return Ok(reference);
+                } else if selected.is_none() {
+                    last = Some("OpenCode has no default model configured. Select a model.".into());
                 }
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
         };
-        timeout(Duration::from_secs(8), check).await.map_err(|_| {
-            "No matching OpenCode model is available. Check authentication or choose a different model. Nothing was sent."
+        timeout(MODEL_TIMEOUT, check).await.map_err(|_| {
+            last.unwrap_or_else(|| {
+                "No matching OpenCode model is available. Check authentication or choose a different model. Nothing was sent."
+                    .into()
+            })
         })?
     }
 
     async fn session(&self, p: &Prompt, selected: &Value) -> Result<String> {
         if let Some(id) = &p.session {
             let path = format!("/session/{}", identifier(id)?);
-            let info = self
+            let response = self
                 .request(
                     self.client
                         .get(format!("{}{path}", self.base))
-                        .timeout(Duration::from_secs(20)),
+                        .timeout(SESSION_TIMEOUT),
                 )
-                .await?
-                .json::<Value>()
-                .await
-                .map_err(|_| "Invalid OpenCode session")?;
+                .await?;
+            let info = self.json(response, "Invalid OpenCode session").await?;
             if info["data"]["location"]["directory"] != json!(p.directory) {
                 return Err("OpenCode session belongs to a different directory.".into());
             }
@@ -325,15 +474,15 @@ impl Api {
             }
             return Ok(id.clone());
         }
-        let info = self
+        let response = self
             .post(
                 "/session",
                 json!({"model":selected,"location":{"directory":p.directory}}),
             )
-            .await?
-            .json::<Value>()
-            .await
-            .map_err(|_| "OpenCode 2.5 session API unavailable")?;
+            .await?;
+        let info = self
+            .json(response, "OpenCode 2.5 session API unavailable")
+            .await?;
         Ok(identifier(field(&info["data"], "id")?)?.into())
     }
 
@@ -360,17 +509,19 @@ impl Api {
             _=&mut cancel=>return Err("Stopped before sending.".into()),
             id=self.session(&p,&selected)=>id?,
         };
-        connected(tx, id.clone()).await?;
-        let mut active = false;
-        let result = tokio::select! {
+        tokio::select! {
             biased;
-            _=cancel=>Err("OpenCode turn stopped.".to_owned()),
-            result=self.stream(&id,body,tx,&mut active,&selected)=>result,
-        };
+            _ = &mut cancel => return Err("Stopped before sending.".into()),
+            result = connected(tx, id.clone()) => result?,
+        }
+        let mut active = false;
+        let result = self
+            .stream(&id, body, tx, &mut active, &selected, &mut cancel)
+            .await;
         if active && let Err(error) = &result {
             let path = format!("/session/{id}/interrupt");
-            let interrupt = self.post(&path, json!({}));
-            if !matches!(timeout(Duration::from_secs(3), interrupt).await, Ok(Ok(_))) {
+            let interrupt = self.post_no_body(&path);
+            if !matches!(timeout(INTERRUPT_TIMEOUT, interrupt).await, Ok(Ok(_))) {
                 return Err(format!("{} OpenCode did not confirm interruption.", error));
             }
         }
@@ -384,13 +535,16 @@ impl Api {
         tx: &Events,
         active: &mut bool,
         selected: &Value,
+        cancel: &mut oneshot::Receiver<()>,
     ) -> Result<()> {
-        let mut response = timeout(
-            Duration::from_secs(15),
-            self.request(self.client.get(format!("{}/event", self.base))),
-        )
-        .await
-        .map_err(|_| "OpenCode event connection timed out")??;
+        let mut response = tokio::select! {
+            biased;
+            _ = &mut *cancel => return Err(STOPPED.into()),
+            response = timeout(
+                EVENT_CONNECT_TIMEOUT,
+                self.request(self.client.get(format!("{}/event", self.base))),
+            ) => response.map_err(|_| "OpenCode event connection timed out")??,
+        };
         if !response
             .headers()
             .get("content-type")
@@ -400,22 +554,52 @@ impl Api {
             return Err("Expected an OpenCode 2.5 event stream.".into());
         }
         *active = true;
-        self.post(&format!("/session/{id}/prompt"), body).await?;
+        let prompt = async {
+            self.post(&format!("/session/{id}/prompt"), body).await?;
+            Ok::<(), String>(())
+        };
+        tokio::select! {
+            biased;
+            _ = &mut *cancel => return Err(STOPPED.into()),
+            result = prompt => result?,
+        }
+
         let mut sse = Sse::default();
         let mut tools = HashMap::new();
         let mut called = HashMap::new();
-        let mut streamed = std::collections::HashSet::new();
-        while let Some(chunk) = timeout(Duration::from_secs(90), response.chunk())
-            .await
-            .map_err(|_| "OpenCode heartbeat timed out")?
-            .map_err(|_| "OpenCode stream failed")?
-        {
+        let mut streamed = HashSet::new();
+        let mut seen = HashSet::new();
+        loop {
+            let chunk = tokio::select! {
+                biased;
+                _ = &mut *cancel => return Err(STOPPED.into()),
+                chunk = timeout(EVENT_HEARTBEAT_TIMEOUT, response.chunk()) => {
+                    chunk
+                        .map_err(|_| "OpenCode heartbeat timed out")?
+                        .map_err(|_| "OpenCode stream failed")?
+                }
+            };
+            let Some(chunk) = chunk else {
+                return Err(if sse.has_pending() {
+                    "OpenCode disconnected with an incomplete event.".into()
+                } else {
+                    "OpenCode disconnected before completion.".into()
+                });
+            };
             for event in sse.feed(&chunk)? {
                 let data = &event["data"];
-                if data["sessionID"] != id {
+                if data["sessionID"].as_str() != Some(id) {
                     continue;
                 }
                 let kind = field(&event, "type")?;
+                let fingerprint = event_fingerprint(&event);
+                if !seen.insert(fingerprint.clone()) {
+                    continue;
+                }
+                if seen.len() > MAX_RECENT_EVENTS {
+                    seen.clear();
+                    seen.insert(fingerprint);
+                }
                 if kind.starts_with("session.execution.") && kind != "session.execution.started" {
                     *active = false;
                 }
@@ -449,6 +633,9 @@ impl Api {
                             data["ordinal"].as_u64(),
                         );
                         if kind.ends_with("delta") {
+                            if data["delta"].is_null() {
+                                continue;
+                            }
                             streamed.insert(key);
                             emit(tx, Event::Text(field(data, "delta")?.into())).await?;
                         } else if !streamed.remove(&key) {
@@ -465,12 +652,12 @@ impl Api {
                         );
                     }
                     "session.tool.called" => {
-                        let id = field(data, "id")?.to_owned();
-                        if let Some(tool) = tools.get_mut(&id) {
+                        let tool_id = field(data, "id")?.to_owned();
+                        if let Some(tool) = tools.get_mut(&tool_id) {
                             tool.command = tool_command(data).or_else(|| tool.command.take());
                         }
                         if let Some(start) = event["created"].as_u64() {
-                            called.insert(id, start);
+                            called.insert(tool_id, start);
                         }
                     }
                     "session.tool.success" | "session.tool.failed" => {
@@ -511,16 +698,24 @@ impl Api {
                             data["resources"],
                             data["message"].as_str().unwrap_or_default()
                         );
-                        let decision = if approve(tx, details).await? {
-                            "once"
-                        } else {
-                            "reject"
+                        let decision = tokio::select! {
+                            biased;
+                            _ = &mut *cancel => return Err(STOPPED.into()),
+                            approved = approve(tx, details) => if approved? { "once" } else { "reject" },
                         };
-                        self.post(
-                            &format!("/session/{id}/permission/{request}/reply"),
-                            json!({"decision":decision}),
-                        )
-                        .await?;
+                        let reply = async {
+                            self.post(
+                                &format!("/session/{id}/permission/{request}/reply"),
+                                json!({"decision":decision}),
+                            )
+                            .await?;
+                            Ok::<(), String>(())
+                        };
+                        tokio::select! {
+                            biased;
+                            _ = &mut *cancel => return Err(STOPPED.into()),
+                            result = reply => result?,
+                        }
                     }
                     "form.created" => {
                         return Err(
@@ -539,7 +734,6 @@ impl Api {
                 }
             }
         }
-        Err("OpenCode disconnected before completion.".into())
     }
 }
 
@@ -548,12 +742,23 @@ impl Api {
 struct Sse {
     line: Vec<u8>,
     data: String,
+    event: String,
+    id: Option<String>,
 }
 impl Sse {
+    fn has_pending(&self) -> bool {
+        !self.line.is_empty() || !self.data.is_empty()
+    }
+
     fn feed(&mut self, chunk: &[u8]) -> Result<Vec<Value>> {
         let mut events = Vec::new();
         for &byte in chunk {
-            if self.line.len() + self.data.len() > 16 * 1024 * 1024 {
+            if self.line.len()
+                + self.data.len()
+                + self.event.len()
+                + self.id.as_ref().map_or(0, String::len)
+                > MAX_EVENT_BYTES
+            {
                 return Err("OpenCode event exceeded 16 MiB".into());
             }
             if byte != b'\n' {
@@ -563,17 +768,50 @@ impl Sse {
             let line = std::str::from_utf8(&self.line)
                 .map_err(|_| "Invalid OpenCode event encoding")?
                 .trim_end_matches('\r');
-            if line.is_empty() && !self.data.is_empty() {
-                events
-                    .push(serde_json::from_str(&self.data).map_err(|_| "Invalid OpenCode event")?);
-                self.data.clear();
-            } else if let Some(data) = line.strip_prefix("data:") {
-                self.data.push_str(data.trim_start());
-                self.data.push('\n');
+            if line.is_empty() {
+                if !self.data.is_empty() {
+                    events.push(self.finish()?);
+                } else {
+                    self.event.clear();
+                    self.id = None;
+                }
+            } else if line.starts_with(':') {
+            } else {
+                let (field, value) = line.split_once(':').unwrap_or((line, ""));
+                let value = value.strip_prefix(' ').unwrap_or(value);
+                match field {
+                    "data" => {
+                        self.data.push_str(value);
+                        self.data.push('\n');
+                    }
+                    "event" => self.event = value.to_owned(),
+                    "id" => self.id = Some(value.to_owned()),
+                    "retry" => {}
+                    _ => {}
+                }
             }
             self.line.clear();
         }
         Ok(events)
+    }
+
+    fn finish(&mut self) -> Result<Value> {
+        let mut value: Value = serde_json::from_str(self.data.trim_end_matches('\n'))
+            .map_err(|_| "Invalid OpenCode event")?;
+        if !value.is_object() {
+            return Err("Invalid OpenCode event".into());
+        }
+        if let Some(id) = self.id.take()
+            && value.get("id").is_none()
+        {
+            value["id"] = json!(id);
+        }
+        if !self.event.is_empty() && value.get("type").is_none() {
+            value["type"] = json!(self.event);
+        }
+        self.data.clear();
+        self.event.clear();
+        Ok(value)
     }
 }
 
