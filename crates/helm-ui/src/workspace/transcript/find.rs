@@ -285,12 +285,12 @@ impl TranscriptView {
             if added > 0 {
                 let end = s.item_count();
                 s.splice(end..end, added);
-                // The previous tail loses bottom padding and can gain a group header.
-                if let Some(previous) = entries.len().checked_sub(added + 1) {
-                    s.remeasure_items(previous..previous + 1);
-                }
-            } else if let Some(last) = entries.len().checked_sub(1) {
-                s.remeasure_items(last..last + 1);
+            }
+            // Progress and bottom padding belong to the last visible row.
+            if let Some(previous) =
+                super::visible_tail(&entries[..entries.len() - added], &self.tool_groups)
+            {
+                s.remeasure_items(previous..previous + 1);
             }
             if let Some(i) = first_hit {
                 if matches!(entries[i], Entry::Tool { .. }) {

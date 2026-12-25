@@ -318,6 +318,7 @@ fn transcript_row(
             return div().h(px(0.));
         }
     }
+    let mut is_tail = i + 1 == entries.len();
     let row = match &entries[i] {
         Entry::Summary(text) => v_flex()
             .border_l_2()
@@ -484,7 +485,10 @@ fn transcript_row(
                 })
             });
             let first = i == group_start;
-            let last = !matches!(entries.get(i + 1), Some(Entry::Tool { .. }));
+            let last = !group_open || !matches!(entries.get(i + 1), Some(Entry::Tool { .. }));
+            if last {
+                is_tail = visible_tail(entries, &view.tool_groups) == Some(i);
+            }
             let colors = &cx.theme().colors;
             v_flex()
                 .border_x_1()
@@ -564,7 +568,7 @@ fn transcript_row(
                 16.
             },
         ))
-        .when(i + 1 == entries.len(), |d| d.pb(px(20.)))
+        .when(is_tail, |d| d.pb(px(20.)))
         .when(!matches!(entries[i], Entry::Tool { .. }), |d| {
             d.text_size(theme::scaled(font))
                 .line_height(theme::scaled(font + 8.))
@@ -574,7 +578,7 @@ fn transcript_row(
                 .rounded(theme::CONTROL_RADIUS)
         })
         .child(row)
-        .when(i + 1 == entries.len() && view.example.is_none(), |d| {
+        .when(is_tail && view.example.is_none(), |d| {
             d.children(view.progress.clone())
         })
 }
@@ -692,6 +696,18 @@ fn message(
             .child(div().max_w(relative(0.82)).min_w_0().child(body))
             .into_any_element()
     }
+}
+
+// Collapsed groups keep their virtual rows, but only the header can host progress.
+fn visible_tail(entries: &[Entry], open_groups: &HashSet<usize>) -> Option<usize> {
+    let last = entries.len().checked_sub(1)?;
+    if matches!(entries[last], Entry::Tool { .. }) {
+        let start = tool_group_start(entries, last);
+        if !open_groups.contains(&start) {
+            return Some(start);
+        }
+    }
+    Some(last)
 }
 
 // Keep each call in its own virtual row so search, timeline and forks share indices.
@@ -861,6 +877,19 @@ pub(super) fn recovery_result() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::{Entry, example, group_summary, tool_group_start, turn_usage};
+
+    #[test]
+    fn progress_follows_the_last_visible_row() {
+        let entries = example();
+        let mut open = super::HashSet::new();
+        assert_eq!(super::visible_tail(&entries[..2], &open), Some(1));
+        assert_eq!(super::visible_tail(&entries[..3], &open), Some(1));
+        open.insert(1);
+        assert_eq!(super::visible_tail(&entries[..3], &open), Some(2));
+        open.clear();
+        assert_eq!(super::visible_tail(&entries[..4], &open), Some(3));
+    }
+
     #[test]
     fn usage_label_shows_free_and_subcent_turns_only_when_reported() {
         let label = |cost_microusd| {
