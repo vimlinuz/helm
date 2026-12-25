@@ -391,20 +391,33 @@ fn transcript_row(
             if show_times { detail } else { "" },
             if let Some(state) = view.assistant_markdown.get(&i) {
                 TextView::new(state)
+                    .style(TextViewStyle {
+                        highlight_theme: cx.theme().highlight_theme.clone(),
+                        ..Default::default()
+                    })
+                    .selectable(true)
+                    .scrollable(false)
+                    .code_block_actions(|block, _, _| {
+                        Clipboard::new("copy-code")
+                            .value(block.code())
+                            .tooltip("Copy code")
+                    })
+                    .into_any_element()
             } else {
-                TextView::markdown(("reply", i), markdown.clone())
-            }
-            .style(TextViewStyle {
-                highlight_theme: cx.theme().highlight_theme.clone(),
-                ..Default::default()
-            })
-            .selectable(true)
-            .scrollable(false)
-            .code_block_actions(|block, _, _| {
-                Clipboard::new("copy-code")
-                    .value(block.code())
-                    .tooltip("Copy code")
-            }),
+                TextView::markdown(("reply", i), markdown.as_str())
+                    .style(TextViewStyle {
+                        highlight_theme: cx.theme().highlight_theme.clone(),
+                        ..Default::default()
+                    })
+                    .selectable(true)
+                    .scrollable(false)
+                    .code_block_actions(|block, _, _| {
+                        Clipboard::new("copy-code")
+                            .value(block.code())
+                            .tooltip("Copy code")
+                    })
+                    .into_any_element()
+            },
             true,
             h_flex()
                 .gap(px(4.))
