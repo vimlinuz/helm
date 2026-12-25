@@ -14,7 +14,7 @@ use gpui_kit::component::{
     progress::ProgressCircle,
 };
 use helm_core::navigation::QueuedPrompt;
-use helm_core::provider::{Event, Prompt, Turn, Usage};
+use helm_core::provider::{Event, PermissionMode, Prompt, Turn, Usage};
 use helm_core::{Entry, ProviderKind, navigation::Activity};
 use sidebar::ThreadKey;
 use std::path::PathBuf;
@@ -123,6 +123,7 @@ pub(super) struct Composer {
     saved: Option<Draft>,
     paused: bool,
     checking: bool,
+    running_permissions: Option<PermissionMode>,
     pasted: Vec<tempfile::TempPath>,
     waiting: bool,
     usage_start: Option<Usage>,
@@ -145,6 +146,7 @@ impl Composer {
             saved: None,
             paused: true,
             checking: false,
+            running_permissions: None,
             pasted: vec![],
             waiting: false,
             usage_start: None,
@@ -411,6 +413,7 @@ impl Workspace {
         let thread = self.nav.thread_mut(key);
         if thread.activity == Activity::Failed {
             thread.session_id = None;
+            thread.set_permissions(thread.permissions.for_new_session());
             thread.usage = None;
             thread.entries.push(Entry::Assistant {
                 detail: "Session".into(),
@@ -471,7 +474,7 @@ impl Workspace {
             files: t.attachments.clone(),
             model: t.model.clone(),
             effort: t.effort.clone(),
-            read_only: t.read_only,
+            permissions: t.permissions,
         };
         if t.activity == Activity::Failed
             && repeat::latest_prompt(&t.entries) == Some(item.text.as_str())
@@ -550,6 +553,8 @@ impl Workspace {
         if let Some(effort) = &item.effort {
             settings.push_str(&format!(" · {effort}"));
         }
+        settings.push_str(" · ");
+        settings.push_str(context::permission_label(item.permissions));
         let prompt = Prompt {
             directory,
             session: t.session_id.clone(),
@@ -558,7 +563,7 @@ impl Workspace {
             model: (!item.model.is_empty()).then_some(item.model),
             effort: item.effort,
             images,
-            read_only: t.provider == ProviderKind::Codex && item.read_only,
+            permissions: item.permissions,
         };
         self.transcripts.get_mut(&key).unwrap().progress =
             Some(cx.new(|_| transcript::TurnProgress::new()));
@@ -602,6 +607,7 @@ impl Workspace {
             });
         });
         let composer = &mut self.transcripts.get_mut(&key).unwrap().composer;
+        composer.running_permissions = Some(item.permissions);
         composer.stop = Some(stop);
         composer.reply = Some(reply);
     }
@@ -690,6 +696,7 @@ impl Workspace {
                 Event::Finished(result) => {
                     done = true;
                     view.progress = None;
+                    view.composer.running_permissions = None;
                     thread.unread = offscreen;
                     view.composer.approval = None;
                     view.composer.connected = false;
@@ -897,6 +904,9 @@ impl Workspace {
                                 this.fresh_thread(key,cx);
                             }))))
                     ))
+            })
+            .when_some(view.composer.running_permissions.filter(|mode| *mode != thread.permissions), |d, mode| {
+                d.child(div().text_color(c.warning).child(format!("Current turn · {}. New permissions apply to future prompts.", context::permission_label(mode))))
             })
             .when(waiting, |d| d.child(self.approval(key, cx)))
             .when(view.example.is_none()&&!thread.queue.is_empty(),|d|d.child(self.queue_panel(key,cx)))

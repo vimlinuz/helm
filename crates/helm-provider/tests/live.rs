@@ -29,7 +29,7 @@ fn live_edit() {
     let instruction = "Only create helm-smoke.txt in the current folder containing exactly HELM_OK and a newline. Do not run shell commands or use the network. Reply only HELM_OK.";
     let mut turn = agents.start(
         Prompt {
-            read_only: false,
+            permissions: Default::default(),
             images: vec![],
             provider,
             directory: repo.path().into(),

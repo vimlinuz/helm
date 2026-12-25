@@ -16,7 +16,8 @@ pub struct QueuedPrompt {
     pub files: Vec<PathBuf>,
     pub model: String,
     pub effort: Option<String>,
-    pub read_only: bool,
+    #[serde(rename = "read_only")]
+    pub permissions: crate::provider::PermissionMode,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -29,7 +30,8 @@ pub struct Thread {
     #[serde(default)]
     pub queue: Vec<QueuedPrompt>,
     #[serde(default)]
-    pub read_only: bool,
+    #[serde(rename = "read_only")]
+    pub permissions: crate::provider::PermissionMode,
     #[serde(default)]
     pub history_start: usize,
     #[serde(default = "new_thread_id")]
@@ -198,7 +200,7 @@ impl Workspace {
             effort: None,
             attachments: vec![],
             queue: vec![],
-            read_only: false,
+            permissions: Default::default(),
             history_start: 0,
             draft: String::new(),
             session_id: None,
@@ -299,6 +301,22 @@ mod tests {
 }
 
 impl Thread {
+    /// Never upgrade an already queued prompt when changing the composer.
+    pub fn set_permissions(&mut self, mode: crate::provider::PermissionMode) {
+        use crate::provider::PermissionMode;
+        if self.permissions == mode {
+            return;
+        }
+        self.permissions = mode;
+        for item in &mut self.queue {
+            item.permissions = if mode == PermissionMode::ReadOnly {
+                PermissionMode::ReadOnly
+            } else {
+                item.permissions.for_new_session()
+            };
+        }
+    }
+
     /// A local copy has its own provider session from the first send.
     pub fn fork(&self, title: String, count: usize) -> Self {
         Self {
@@ -306,7 +324,7 @@ impl Thread {
             title,
             attachments: vec![],
             queue: vec![],
-            read_only: self.read_only,
+            permissions: self.permissions.for_new_session(),
             bookmarks: self
                 .bookmarks
                 .range(..count.min(self.entries.len()))
@@ -395,6 +413,7 @@ fn fork_has_independent_identity_and_session() {
     ws.create_thread(p, "Source");
     let source = &mut ws.projects[p].threads[0];
     source.session_id = Some("local-provider".into());
+    source.permissions = crate::provider::PermissionMode::FullAccess;
     source.draft = "private draft".into();
     source.entries = vec![
         crate::Entry::User {
@@ -406,12 +425,41 @@ fn fork_has_independent_identity_and_session() {
     ];
     source.bookmarks.extend([0, 1]);
     let fork = source.fork("Fork".into(), 1);
+    assert_eq!(fork.permissions, crate::provider::PermissionMode::Ask);
     assert_ne!(source.id, fork.id);
     assert_eq!(fork.bookmarks, [0].into());
     assert_eq!(source.bookmarks.len(), 2);
     assert_eq!(source.entries.len(), 2);
     assert_eq!(fork.entries, source.entries[..1]);
     assert!(fork.session_id.is_none() && fork.draft.is_empty());
+}
+
+#[test]
+fn changing_permissions_revokes_unattended_queue_access_without_upgrading_prompts() {
+    use crate::provider::PermissionMode::*;
+    let mut ws = Workspace::new("Local".into());
+    let p = ws.open_project("/repo".into());
+    ws.create_thread(p, "First");
+    let t = &mut ws.projects[p].threads[0];
+    assert_eq!(t.permissions, Ask);
+    t.set_permissions(FullAccess);
+    for permissions in [ReadOnly, Ask, FullAccess] {
+        t.queue.push(QueuedPrompt {
+            text: "test".into(),
+            files: vec![],
+            model: String::new(),
+            effort: None,
+            permissions,
+        });
+    }
+    t.set_permissions(Auto);
+    assert_eq!(
+        t.queue.iter().map(|q| q.permissions).collect::<Vec<_>>(),
+        [ReadOnly, Ask, Ask]
+    );
+    t.set_permissions(ReadOnly);
+    t.set_permissions(FullAccess);
+    assert!(t.queue.iter().all(|q| q.permissions == ReadOnly));
 }
 
 #[test]

@@ -360,6 +360,13 @@ fn normalize_session(session: &mut Session) {
         .flat_map(|p| &mut p.threads)
     {
         use helm_core::navigation::Activity;
+        // Older versions retained an inactive Codex flag when switching providers.
+        if thread.provider == helm_core::ProviderKind::OpenCode {
+            thread.permissions = Default::default();
+            for item in &mut thread.queue {
+                item.permissions = Default::default();
+            }
+        }
         if matches!(thread.activity, Activity::Running | Activity::Waiting) {
             thread.activity = Activity::Failed;
             thread.entries.push(helm_core::Entry::Assistant {
@@ -632,6 +639,37 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_only_retains_read_only_permissions() -> Result<()> {
+        use helm_core::provider::PermissionMode::*;
+        for mode in [Ask, ReadOnly, Auto, FullAccess, OpenCodeApproveAll] {
+            let mut session = Session::default();
+            let ws = &mut session.spaces[0];
+            ws.open_project("/test".into());
+            ws.create_thread(0, "Permissions");
+            let t = &mut ws.projects[0].threads[0];
+            t.permissions = mode;
+            t.queue.push(helm_core::navigation::QueuedPrompt {
+                text: "next".into(),
+                model: String::new(),
+                effort: None,
+                permissions: mode,
+                files: vec![],
+            });
+            let data = serde_json::to_value(&session)?;
+            assert_eq!(
+                data["spaces"][0]["projects"][0]["threads"][0]["read_only"],
+                mode == ReadOnly
+            );
+            let restored: Session = serde_json::from_value(data)?;
+            let t = restored.spaces[0].thread().unwrap();
+            let expected = if mode == ReadOnly { ReadOnly } else { Ask };
+            assert_eq!(t.permissions, expected);
+            assert_eq!(t.queue[0].permissions, expected);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn restart_restores_last_draft_history_and_selection() -> Result<()> {
         let dir = temp_dir("restart");
         let path = dir.join("test.db");
@@ -670,7 +708,7 @@ mod tests {
             text: "next".into(),
             model: "fixture".into(),
             effort: None,
-            read_only: true,
+            permissions: helm_core::provider::PermissionMode::ReadOnly,
             files: vec!["image.png".into()],
         });
         t.activity = helm_core::navigation::Activity::Running;
@@ -714,7 +752,10 @@ mod tests {
         );
         assert_eq!(thread.attachments[0], std::path::Path::new("/tmp/test.md"));
         assert_eq!(thread.queue[0].text, "next");
-        assert!(thread.queue[0].read_only);
+        assert_eq!(
+            thread.queue[0].permissions,
+            helm_core::provider::PermissionMode::Ask
+        );
         assert!(thread.pinned && thread.unread);
         assert_eq!(thread.draft, "draft 39\nλ");
         assert_eq!(thread.provider, ProviderKind::OpenCode);

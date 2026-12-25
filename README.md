@@ -51,10 +51,23 @@ Your desktop needs to include the Nix profile's share directory in
    in the composer before restoring and reviewing the prompt. Helm never
    retries the prompt automatically.
 
-Codex uses App Server with workspace-write and on-request approvals by default.
-Choose **Read only** to restrict writes with the Codex sandbox. OpenCode
-uses its 2.5 API and its configured permission policy. Helm supports one-time
-permission decisions. Interactive OpenCode forms are currently unsupported.
+Use the shield beside the model picker to set permissions for each thread.
+**Ask when needed** is the default. Codex uses its workspace-write sandbox
+and asks for escalation. OpenCode uses its own permission rules.
+
+- **Read only** runs Codex in its read-only sandbox without escalation.
+- **Auto approve** runs Codex unattended inside its workspace-write sandbox.
+  Actions that need escalation are denied.
+- **Full access** disables the Codex sandbox and approval prompts. Commands
+  can change files outside the project and use the network.
+- **Approve all** automatically answers each OpenCode request with Allow once.
+  This can include access outside the project. OpenCode rules still apply.
+  Interactive forms are unsupported.
+
+Full access and Approve all require confirmation. Running turns keep their
+original permissions. Changing modes clears unattended access on queued
+prompts, and selecting Read only also restricts the queue. Restarting Helm
+or forking a thread resets unattended modes to Ask when needed.
 See the [validation notes](docs/progress.md) for the live test results.
 
 Scroll up to read earlier messages while a reply streams. Click **Latest**

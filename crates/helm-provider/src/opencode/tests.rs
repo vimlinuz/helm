@@ -72,15 +72,15 @@ async fn reply(mut socket: TcpStream, body: &str) {
 }
 
 #[tokio::test]
-async fn stream_and_deny_or_resume_and_interrupt() {
-    for resume in [false, true] {
-        timeout(Duration::from_secs(5), exercise(resume))
+async fn stream_and_deny_auto_approve_or_interrupt() {
+    for (resume, auto) in [(false, false), (true, false), (false, true)] {
+        timeout(Duration::from_secs(5), exercise(resume, auto))
             .await
             .unwrap();
     }
 }
 
-async fn exercise(resume: bool) {
+async fn exercise(resume: bool, auto: bool) {
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api = Api {
         client: Client::builder().no_proxy().build().unwrap(),
@@ -94,6 +94,9 @@ async fn exercise(resume: bool) {
         let path = dir.path().join("fixture.png");
         std::fs::write(&path, b"abc").unwrap();
         p.images.push(path);
+    }
+    if auto {
+        p.permissions = PermissionMode::OpenCodeApproveAll;
     }
     p.effort = resume.then(|| "medium".into());
     p.session = resume.then(|| "s".into());
@@ -183,18 +186,22 @@ async fn exercise(resume: bool) {
     assert!(
         matches!(events.recv().await,Some(Event::Usage(u)) if u.input==12 && u.output==7 && u.cost_usd==Some(0.025))
     );
-    let Some(Event::Approval(_, decision)) = events.recv().await else {
-        panic!()
-    };
-    if resume {
-        stop.send(()).unwrap();
-        let (socket, _) = request(&server, "POST /api/session/s/interrupt").await;
-        reply(socket, "{}").await;
-        assert!(task.await.unwrap().unwrap_err().contains("stopped"));
-    } else {
+    if !auto {
+        let Some(Event::Approval(_, decision)) = events.recv().await else {
+            panic!()
+        };
+        if resume {
+            stop.send(()).unwrap();
+            let (socket, _) = request(&server, "POST /api/session/s/interrupt").await;
+            reply(socket, "{}").await;
+            assert!(task.await.unwrap().unwrap_err().contains("stopped"));
+            return;
+        }
         decision.send(false).unwrap();
+    }
+    {
         let (socket, body) = request(&server, "POST /api/session/s/permission/perm/reply").await;
-        assert_eq!(body["decision"], "reject");
+        assert_eq!(body["decision"], if auto { "once" } else { "reject" });
         reply(socket, "{}").await;
         stream.write_all(b"data: {\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"s\"}}\n\n").await.unwrap();
         task.await.unwrap().unwrap();

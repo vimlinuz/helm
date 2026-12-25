@@ -228,6 +228,9 @@ impl Workspace {
         };
         let t = self.nav.thread_mut(key);
         if t.provider != choice.0 || t.model != choice.1 {
+            if t.provider != choice.0 {
+                t.permissions = Default::default();
+            }
             (t.provider, t.model) = choice;
             t.effort = effort;
         }

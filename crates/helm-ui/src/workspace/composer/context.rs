@@ -1,5 +1,17 @@
 use super::*;
 use editor::Overlay;
+use gpui_kit::component::dialog::DialogButtonProps;
+
+pub(super) fn permission_label(mode: PermissionMode) -> &'static str {
+    match mode {
+        PermissionMode::Ask => "Ask when needed",
+        PermissionMode::ReadOnly => "Read only",
+        PermissionMode::Auto => "Auto approve",
+        PermissionMode::FullAccess => "Full access",
+        PermissionMode::OpenCodeApproveAll => "Approve all",
+    }
+}
+
 use std::{io::Write, path::Path};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ContextAction {
@@ -118,7 +130,7 @@ impl Workspace {
             || t.attachments != item.files
             || t.model != item.model
             || t.effort != item.effort
-            || t.read_only != item.read_only
+            || t.permissions != item.permissions
             || self.nav.selected_thread().is_none_or(|(k, _)| k != key)
         {
             state.draft.error =
@@ -419,44 +431,81 @@ impl Workspace {
                 menu
             })
     }
-    pub(super) fn permission_button(&self, key: ThreadKey, cx: &Context<Self>) -> impl IntoElement {
-        let t = self.nav.thread_at(key);
-        let ro = t.read_only;
-        let owner = cx.weak_entity();
-        if t.provider == ProviderKind::OpenCode {
-            return Button::new("provider-policy")
-                .compact()
-                .ghost()
-                .icon(Glyph::Shield)
-                .label("OpenCode rules")
-                .tooltip("OpenCode enforces its own permissions. Configure them in OpenCode.")
-                .into_any_element();
+    fn select_permission(
+        &mut self,
+        key: ThreadKey,
+        provider: ProviderKind,
+        mode: PermissionMode,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .nav
+            .selected_thread()
+            .is_none_or(|(k, t)| k != key || t.provider != provider)
+        {
+            return;
         }
+        self.nav.thread_mut(key).set_permissions(mode);
+        self.save_session();
+        cx.notify();
+    }
+
+    pub(super) fn permission_button(&self, key: ThreadKey, cx: &Context<Self>) -> impl IntoElement {
+        use PermissionMode::*;
+        let t = self.nav.thread_at(key);
+        let current = t.permissions;
+        let provider = t.provider;
+        let owner = cx.weak_entity();
+        let choices: &[_] = match provider {
+            ProviderKind::Codex => &[
+                (ReadOnly, "Read only · no writes"),
+                (Ask, "Ask when needed · workspace write"),
+                (Auto, "Auto approve · stay in sandbox"),
+                (FullAccess, "Full access · no sandbox…"),
+            ],
+            ProviderKind::OpenCode => &[
+                (Ask, "Ask when needed · OpenCode rules"),
+                (OpenCodeApproveAll, "Approve all requests…"),
+            ],
+        };
         Button::new("policy")
             .compact()
             .ghost()
             .icon(Glyph::Shield)
-            .label(if ro { "Read only" } else { "Ask first" })
-            .tooltip("Codex sandbox for the next turn")
+            .label(permission_label(current))
+            .tooltip("Permissions for new prompts in this thread. Running turns keep their permissions.")
             .dropdown_menu(move |mut menu, _, _| {
-                for (read_only, label) in [
-                    (true, "Read only · restrict writes"),
-                    (false, "Ask first · workspace write"),
-                ] {
+                menu = menu.label("Thread permissions");
+                for &(mode, label) in choices {
                     let owner = owner.clone();
-                    menu = menu.item(PopupMenuItem::new(label).checked(ro == read_only).on_click(
-                        move |_, _, cx| {
-                            let _ = owner.update(cx, |s, cx| {
-                                s.nav.thread_mut(key).read_only = read_only;
-                                s.save_session();
-                                cx.notify();
+                    menu = menu.item(PopupMenuItem::new(label).checked(current == mode).on_click(
+                        move |_, w, cx| {
+                            let warning = match mode {
+                                FullAccess => "Codex can run commands, use the network and change files outside this project without asking.",
+                                OpenCodeApproveAll => "Helm will allow every OpenCode permission request, including commands and access outside this project. OpenCode rules still apply.",
+                                _ => {
+                                    let _ = owner.update(cx, |s,cx| s.select_permission(key, provider, mode, cx));
+                                    return;
+                                }
+                            };
+                            if current == mode { return; }
+                            let owner = owner.clone();
+                            w.open_alert_dialog(cx, move |d, _, _| {
+                                let owner = owner.clone();
+                                d.centered().confirm()
+                                    .title(format!("Enable {}?", permission_label(mode)))
+                                    .description(format!("{warning} Applies to new prompts in this thread until you change permissions or restart Helm."))
+                                    .button_props(DialogButtonProps::default().ok_text(permission_label(mode)))
+                                    .on_ok(move |_, _, cx| {
+                                        let _ = owner.update(cx, |s,cx| s.select_permission(key, provider, mode, cx));
+                                        true
+                                    })
                             });
                         },
                     ));
                 }
                 menu
             })
-            .into_any_element()
     }
     pub(super) fn context_strip(&self, key: ThreadKey, cx: &Context<Self>) -> Div {
         let t = self.nav.thread_at(key);

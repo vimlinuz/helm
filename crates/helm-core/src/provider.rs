@@ -3,8 +3,43 @@ use crate::ProviderKind;
 use std::path::PathBuf;
 use tokio::sync::{mpsc, oneshot};
 
+/// Only the legacy read-only flag is durable. Unattended access requires a
+/// fresh choice after restart, including for prompts waiting in the queue.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(from = "bool", into = "bool")]
+pub enum PermissionMode {
+    ReadOnly,
+    #[default]
+    Ask,
+    Auto,
+    FullAccess,
+    OpenCodeApproveAll,
+}
+
+impl PermissionMode {
+    pub fn for_new_session(self) -> Self {
+        if self == Self::ReadOnly {
+            Self::ReadOnly
+        } else {
+            Self::Ask
+        }
+    }
+}
+
+impl From<bool> for PermissionMode {
+    fn from(read_only: bool) -> Self {
+        if read_only { Self::ReadOnly } else { Self::Ask }
+    }
+}
+
+impl From<PermissionMode> for bool {
+    fn from(mode: PermissionMode) -> Self {
+        mode == PermissionMode::ReadOnly
+    }
+}
+
 pub struct Prompt {
-    pub read_only: bool,
+    pub permissions: PermissionMode,
     pub images: Vec<PathBuf>,
     pub provider: ProviderKind,
     pub directory: PathBuf,

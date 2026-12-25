@@ -267,10 +267,19 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
     }
 
     async fn open_thread(&mut self, p: &Prompt) -> Result<String> {
+        let (sandbox, approval) = match p.permissions {
+            PermissionMode::ReadOnly => ("read-only", "never"),
+            PermissionMode::Ask => ("workspace-write", "on-request"),
+            PermissionMode::Auto => ("workspace-write", "never"),
+            PermissionMode::FullAccess => ("danger-full-access", "never"),
+            PermissionMode::OpenCodeApproveAll => {
+                return Err("Unsupported Codex permission mode".into());
+            }
+        };
         let mut args = json!({
             "cwd":p.directory,
-            "sandbox": if p.read_only {"read-only"} else {"workspace-write"},
-            "approvalPolicy":"on-request"
+            "sandbox":sandbox,
+            "approvalPolicy":approval
         });
         if let Some(session) = &p.session {
             args["threadId"] = json!(session);
@@ -311,7 +320,8 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                 start.map_err(|_| "Codex startup timed out".to_owned())??
             }
         };
-        self.stream(tx, &thread, &turn, &mut cancel).await
+        self.stream(tx, &thread, &turn, p.permissions, &mut cancel)
+            .await
     }
 
     async fn stream(
@@ -319,6 +329,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
         tx: &Events,
         thread: &str,
         turn: &str,
+        permissions: PermissionMode,
         cancel: &mut oneshot::Receiver<()>,
     ) -> Result<()> {
         let mut streamed = HashSet::new();
@@ -356,6 +367,12 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                 if is_approval_request(method) {
                     if !matches_turn(&params, thread, turn) {
                         self.unsupported(&msg).await?;
+                        continue;
+                    }
+                    // Never grant an unexpected escalation outside the chosen sandbox.
+                    if permissions != PermissionMode::Ask {
+                        self.send(json!({"id":msg["id"],"result":{"decision":"decline"}}))
+                            .await?;
                         continue;
                     }
                     self.handle_approval_request(tx, &msg, method, &params, cancel)
@@ -964,6 +981,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn permissions_apply_to_new_and_resumed_threads() {
+        use PermissionMode::*;
+        for (mode, sandbox, policy) in [
+            (ReadOnly, "read-only", "never"),
+            (Ask, "workspace-write", "on-request"),
+            (Auto, "workspace-write", "never"),
+            (FullAccess, "danger-full-access", "never"),
+        ] {
+            for resume in [false, true] {
+                let (client, server) = tokio::io::duplex(8192);
+                let (read, input) = tokio::io::split(client);
+                let mut rpc = Rpc {
+                    input,
+                    output: BufReader::new(read),
+                    next_id: 1,
+                };
+                let (read, input) = tokio::io::split(server);
+                let mut fake = Rpc {
+                    input,
+                    output: BufReader::new(read),
+                    next_id: 99,
+                };
+                let mut prompt = crate::tests::prompt();
+                prompt.permissions = mode;
+                prompt.session = resume.then(|| "s".into());
+                let task = tokio::spawn(async move { rpc.open_thread(&prompt).await });
+                let msg = fake.read().await.unwrap();
+                assert_eq!(
+                    msg["method"],
+                    if resume {
+                        "thread/resume"
+                    } else {
+                        "thread/start"
+                    }
+                );
+                assert_eq!(msg["params"]["sandbox"], sandbox);
+                assert_eq!(msg["params"]["approvalPolicy"], policy);
+                fake.send(json!({"id":msg["id"],"result":{"thread":{"id":"s"}}}))
+                    .await
+                    .unwrap();
+                assert_eq!(task.await.unwrap().unwrap(), "s");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn resume_stream_approve_then_interrupt() {
         let (client, server) = tokio::io::duplex(8192);
         let (read, input) = tokio::io::split(client);
@@ -982,7 +1045,7 @@ mod tests {
         let (stop, cancel) = oneshot::channel();
         let mut prompt = crate::tests::prompt();
         prompt.session = Some("s".into());
-        prompt.read_only = true;
+        prompt.permissions = PermissionMode::Ask;
         prompt.images.push("/fixture.png".into());
         let task = tokio::spawn(async move { rpc.chat(prompt, &tx, cancel).await });
         assert_eq!(fake.read().await.unwrap()["method"], "initialize");
@@ -991,7 +1054,8 @@ mod tests {
         let resume = fake.read().await.unwrap();
         assert_eq!(resume["method"], "thread/resume");
         assert_eq!(resume["params"]["threadId"], "s");
-        assert_eq!(resume["params"]["sandbox"], "read-only");
+        assert_eq!(resume["params"]["sandbox"], "workspace-write");
+        assert_eq!(resume["params"]["approvalPolicy"], "on-request");
         fake.send(json!({"id":2,"result":{"thread":{"id":"s"}}}))
             .await
             .unwrap();
@@ -1150,7 +1214,8 @@ exec sleep 30
             r#"
 read line
 printf '%s\n' '{"id":1,"result":{}}'
-read line
+read line # initialized
+read line # thread/start
 printf '%s\n' 'not-json'
 "#,
         );

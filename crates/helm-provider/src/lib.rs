@@ -1,7 +1,7 @@
 //! One task and one private event stream per active turn.
 use helm_core::{
     ProviderKind,
-    provider::{Event, Prompt, Provider, Turn},
+    provider::{Event, PermissionMode, Prompt, Provider, Turn},
 };
 use tokio::{
     runtime::Runtime,
@@ -91,7 +91,7 @@ mod tests {
     use super::*;
     pub(super) fn prompt() -> Prompt {
         Prompt {
-            read_only: false,
+            permissions: Default::default(),
             images: vec![],
             provider: ProviderKind::Codex,
             directory: "/".into(),

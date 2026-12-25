@@ -40,6 +40,12 @@ fn tool_command(data: &Value) -> Option<String> {
     (!command.trim().is_empty()).then(|| command.to_owned())
 }
 
+struct StreamRequest {
+    body: Value,
+    selected: Value,
+    approve_all: bool,
+}
+
 struct Api {
     client: Client,
     base: String,
@@ -492,6 +498,11 @@ impl Api {
         tx: &Events,
         mut cancel: oneshot::Receiver<()>,
     ) -> Result<()> {
+        let approve_all = match p.permissions {
+            PermissionMode::Ask => false,
+            PermissionMode::OpenCodeApproveAll => true,
+            _ => return Err("Unsupported OpenCode permission mode".into()),
+        };
         let mut body = json!({"text":p.text});
         if !p.images.is_empty() {
             let paths = std::mem::take(&mut p.images);
@@ -516,7 +527,17 @@ impl Api {
         }
         let mut active = false;
         let result = self
-            .stream(&id, body, tx, &mut active, &selected, &mut cancel)
+            .stream(
+                &id,
+                StreamRequest {
+                    body,
+                    selected,
+                    approve_all,
+                },
+                tx,
+                &mut active,
+                &mut cancel,
+            )
             .await;
         if active && let Err(error) = &result {
             let path = format!("/session/{id}/interrupt");
@@ -531,12 +552,16 @@ impl Api {
     async fn stream(
         &self,
         id: &str,
-        body: Value,
+        request: StreamRequest,
         tx: &Events,
         active: &mut bool,
-        selected: &Value,
         cancel: &mut oneshot::Receiver<()>,
     ) -> Result<()> {
+        let StreamRequest {
+            body,
+            selected,
+            approve_all,
+        } = request;
         let mut response = tokio::select! {
             biased;
             _ = &mut *cancel => return Err(STOPPED.into()),
@@ -698,10 +723,14 @@ impl Api {
                             data["resources"],
                             data["message"].as_str().unwrap_or_default()
                         );
-                        let decision = tokio::select! {
-                            biased;
-                            _ = &mut *cancel => return Err(STOPPED.into()),
-                            approved = approve(tx, details) => if approved? { "once" } else { "reject" },
+                        let decision = if approve_all {
+                            "once"
+                        } else {
+                            tokio::select! {
+                                biased;
+                                _ = &mut *cancel => return Err(STOPPED.into()),
+                                approved = approve(tx, details) => if approved? { "once" } else { "reject" },
+                            }
                         };
                         let reply = async {
                             self.post(
@@ -728,7 +757,7 @@ impl Api {
                         return Err("OpenCode interrupted the turn.".into());
                     }
                     "session.execution.failed" => {
-                        return Err(execution_error(&data["error"], selected));
+                        return Err(execution_error(&data["error"], &selected));
                     }
                     _ => {}
                 }

@@ -165,7 +165,12 @@ impl Workspace {
                                 .min_w_0()
                                 .truncate()
                                 .text_size(theme::scaled(12.))
-                                .child(format!("{}. {}", i + 1, item.text)),
+                                .child(format!(
+                                    "{}. {} · {}",
+                                    i + 1,
+                                    context::permission_label(item.permissions),
+                                    item.text
+                                )),
                         )
                         .child(
                             Button::new(("up", i))
@@ -205,7 +210,7 @@ impl Workspace {
                                     t.draft = item.text.clone();
                                     t.model = item.model;
                                     t.effort = item.effort;
-                                    t.read_only = item.read_only;
+                                    t.set_permissions(item.permissions);
                                     let state = &mut s.transcripts.get_mut(&key).unwrap().composer;
                                     state.paused = true;
                                     state.draft.editing = Some(i);

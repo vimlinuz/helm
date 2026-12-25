@@ -41,7 +41,7 @@ impl Workspace {
             files: vec![],
             model: t.model.clone(),
             effort: t.effort.clone(),
-            read_only: t.read_only,
+            permissions: t.permissions,
         };
         self.confirm_resend(key, item, false, w, cx);
     }
@@ -73,6 +73,7 @@ impl Workspace {
                 .on_ok(move |_, w, cx| {
                     let _ = owner.update(cx, |this, cx| {
                         if this.nav.selected_thread().map(|(k, _)| k) != Some(key)
+                            || this.nav.thread_at(key).permissions != item.permissions
                             || this.nav.thread_at(key).entries.len() != count
                             || this.activity(key) != activity || this.project_busy(key)
                             || (!from_draft && this.repeatable(key) != Some(item.text.as_str())) {
